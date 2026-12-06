@@ -933,6 +933,44 @@ def message_thread(other_id):
                            conversations=conversations, unread_map=unread_map)
 
 
+@main.route('/team-channel/<int:other_id>')
+@login_required
+def team_channel(other_id):
+    other = User.query.get_or_404(other_id)
+    if other.id == current_user.id:
+        abort(400)
+
+    # Mark incoming team messages as read
+    Message.query.filter(
+        Message.channel == 'team',
+        Message.receiver_id == current_user.id,
+        Message.sender_id == other_id,
+        Message.is_read == False
+    ).update({'is_read': True})
+    db.session.commit()
+
+    msgs = (Message.query
+            .filter(
+                Message.channel == 'team',
+                or_(
+                    and_(Message.sender_id == current_user.id, Message.receiver_id == other_id),
+                    and_(Message.sender_id == other_id, Message.receiver_id == current_user.id),
+                )
+            )
+            .order_by(Message.created_at.asc()).all())
+
+    conversations = _get_conversations(current_user)
+    unread_map = {}
+    for c in conversations:
+        cnt = Message.query.filter_by(
+            sender_id=c.id, receiver_id=current_user.id,
+            channel='private', is_read=False).count()
+        unread_map[c.id] = cnt
+
+    return render_template('messages/team_channel.html', other=other, messages=msgs,
+                           conversations=conversations, unread_map=unread_map)
+
+
 @main.route('/messages/send', methods=['POST'])
 @login_required
 def send_message():
@@ -963,15 +1001,16 @@ def send_message():
         db.session.commit()
         return jsonify({'status': 'sent', 'id': msg.id})
 
-    if channel == 'private':
+    if channel in ('private', 'team'):
         if not receiver_id:
             return jsonify({'error': 'receiver_id required'}), 400
         receiver = User.query.get_or_404(int(receiver_id))
         msg = Message(sender_id=current_user.id, receiver_id=receiver.id,
-                      content=content, channel='private')
+                      content=content, channel=channel)
         db.session.add(msg)
         notify(receiver.id, f'New message from {current_user.name}: {content[:60]}',
-               'message', url_for('main.message_thread', other_id=current_user.id))
+               'message', url_for('main.messages' if channel == 'team' else 'main.message_thread',
+                                  other_id=current_user.id))
         db.session.commit()
         return jsonify({'status': 'sent', 'id': msg.id,
                         'sender': current_user.name,
