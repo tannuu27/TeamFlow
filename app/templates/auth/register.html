@@ -2,12 +2,17 @@
 {% block title %}Sign Up – TeamFlow{% endblock %}
 
 {% block auth_content %}
-<div class="auth-wrapper">
-  <div class="auth-card">
+<div class="auth-wrapper aurora-bg">
+  <div class="auth-card glass-card">
     <div class="auth-brand">
       <div class="brand-icon-lg"><i class="bi bi-layers-fill"></i></div>
       <h1 class="auth-title">Create Account</h1>
       <p class="auth-subtitle">Join TeamFlow and start collaborating</p>
+      <p class="auth-invite-note">
+        <i class="bi bi-magic me-1"></i>Were you <strong>invited by a Team Leader</strong>?
+        Sign up with <strong>the exact email they invited</strong> — your projects and tasks
+        will appear instantly.
+      </p>
     </div>
 
     {% with messages = get_flashed_messages(with_categories=true) %}

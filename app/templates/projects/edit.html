@@ -2,42 +2,100 @@
 {% block title %}Edit Project – TeamFlow{% endblock %}
 {% block page_title %}Edit Project{% endblock %}
 
+{% block head %}
+<style>
+.member-row { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; position: relative; }
+.member-row .remove-row { position: absolute; top: 10px; right: 12px; background: none; border: none; color: var(--danger); cursor: pointer; font-size: 16px; }
+.pending-tag { font-size: 10.5px; padding: 2px 8px; border-radius: 99px; background: var(--warning-soft); color: var(--warning); font-weight: 700; margin-left: 6px; }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="form-page">
-  <div class="form-card">
+  <div class="form-card" style="max-width:760px">
     <h2 class="form-card-title"><i class="bi bi-pencil-square me-2"></i>Edit Project</h2>
-    <form method="POST" novalidate>
-      <div class="form-group">
-        <label class="form-label">Project Name <span class="text-danger">*</span></label>
-        <input type="text" name="name" class="form-control" value="{{ project.name }}" required/>
+    <form method="POST" novalidate id="projectForm">
+      <div class="two-col-row">
+        <div class="form-group">
+          <label class="form-label">Project Name <span class="text-danger">*</span></label>
+          <input type="text" name="name" class="form-control" value="{{ project.name }}" required/>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Deadline</label>
+          <input type="date" name="deadline" class="form-control"
+                 value="{{ project.deadline.strftime('%Y-%m-%d') if project.deadline else '' }}"/>
+        </div>
       </div>
       <div class="form-group">
         <label class="form-label">Description</label>
         <textarea name="description" class="form-control" rows="3">{{ project.description }}</textarea>
       </div>
-      <div class="form-group">
-        <label class="form-label">Deadline</label>
-        <input type="date" name="deadline" class="form-control"
-               value="{{ project.deadline.strftime('%Y-%m-%d') if project.deadline else '' }}"/>
-      </div>
-      <div class="form-group">
-        <label class="form-label">Members</label>
+
+      <div class="form-group mt-2">
+        <label class="form-label fw-bold"><i class="bi bi-people-fill me-1 text-primary"></i>Current Members</label>
+        <p class="text-muted small mb-3">Unchecked members are removed from the project. Invited members waiting to sign up are marked <span class="pending-tag">Invited</span>.</p>
         <div class="checkbox-group">
           {% for m in all_members %}
           <label class="checkbox-item">
             <input type="checkbox" name="members" value="{{ m.id }}"
                    {% if m in project.members %}checked{% endif %}/>
             <div class="avatar-xs" style="background:{{ m.avatar_color }}">{{ m.initials }}</div>
-            <span>{{ m.name }} <small class="text-muted">({{ m.email }})</small></span>
+            <span>{{ m.name }} <small class="text-muted">({{ m.email }})</small>
+              {% if m.is_pending %}<span class="pending-tag">Invited</span>{% endif %}
+            </span>
           </label>
           {% endfor %}
         </div>
       </div>
-      <div class="form-actions">
+
+      <div class="form-group mt-2">
+        <label class="form-label fw-bold"><i class="bi bi-person-plus me-1 text-primary"></i>Add New Members (by email)</label>
+        <p class="text-muted small mb-3">Enter a Gmail — if they don't have an account yet, a pre-linked invite is created automatically. No password required.</p>
+        <div id="memberRows"></div>
+        <button type="button" class="btn btn-outline-primary btn-sm mt-1" id="addMemberBtn">
+          <i class="bi bi-person-plus me-1"></i>Add Team Member
+        </button>
+      </div>
+
+      <div class="form-actions mt-4">
         <a href="{{ url_for('main.project_detail', project_id=project.id) }}" class="btn btn-outline-secondary">Cancel</a>
         <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Save Changes</button>
       </div>
     </form>
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let rowCount = 0;
+
+function addMemberRow() {
+  const idx = rowCount++;
+  const row = document.createElement('div');
+  row.className = 'member-row';
+  row.id = `mrow-${idx}`;
+  row.innerHTML = `
+    <button type="button" class="remove-row" onclick="removeRow(${idx})"><i class="bi bi-x-lg"></i></button>
+    <div class="fw-semibold mb-2 text-primary" style="font-size:13px">New Member ${idx + 1}</div>
+    <div class="two-col-row">
+      <div class="form-group">
+        <label class="form-label">Member Email <span class="text-danger">*</span></label>
+        <input type="email" name="member_email_${idx}" class="form-control" placeholder="member@gmail.com" required/>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Member Name</label>
+        <input type="text" name="member_name_${idx}" class="form-control" placeholder="Name (optional)"/>
+      </div>
+    </div>`;
+  document.getElementById('memberRows').appendChild(row);
+}
+
+function removeRow(idx) {
+  const row = document.getElementById(`mrow-${idx}`);
+  if (row) row.remove();
+}
+
+document.getElementById('addMemberBtn').addEventListener('click', addMemberRow);
+</script>
 {% endblock %}

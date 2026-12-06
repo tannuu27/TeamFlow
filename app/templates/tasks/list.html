@@ -46,13 +46,26 @@
       </div>
     </div>
     <div class="task-right">
-      <span class="status-badge status-{{ t.status|lower|replace(' ','-') }}">{{ t.status }}</span>
+      {% if not is_leader and t.assignee_id == current_user.id and t.status == 'To-Do' %}
+      <button class="btn btn-sm btn-primary start-task-btn" data-task-id="{{ t.id }}" title="Start Task">
+        <i class="bi bi-play-fill me-1"></i>Start
+      </button>
+      {% endif %}
+      <span class="status-badge status-{{ t.status|lower|replace(' ','-') }}" id="statusBadge-{{ t.id }}">{{ t.status }}</span>
+      {% if not is_leader and t.assignee_id == current_user.id %}
+      <div class="inline-progress">
+        <input type="range" class="progress-slider" min="0" max="100"
+               value="{{ t.progress }}" data-task-id="{{ t.id }}" title="{{ t.progress }}%"/>
+        <span class="slider-val" id="sliderVal-{{ t.id }}">{{ t.progress }}%</span>
+      </div>
+      {% else %}
       <div class="progress-wrap">
         <div class="progress tf-progress" style="width:90px">
           <div class="progress-bar" style="width:{{ t.progress }}%"></div>
         </div>
         <span class="progress-label">{{ t.progress }}%</span>
       </div>
+      {% endif %}
       {% if is_leader %}
       <div class="d-flex gap-1">
         <a href="{{ url_for('main.edit_task', task_id=t.id) }}" class="btn-action" title="Edit"><i class="bi bi-pencil"></i></a>
@@ -88,6 +101,49 @@ document.querySelectorAll('.filter-btn').forEach(btn => {
     const filter = this.dataset.filter;
     document.querySelectorAll('.task-filterable').forEach(item => {
       item.style.display = (filter === 'all' || item.dataset.status === filter) ? '' : 'none';
+    });
+  });
+});
+
+// Start Task (To-Do -> In Progress) — one click
+document.querySelectorAll('.start-task-btn').forEach(btn => {
+  btn.addEventListener('click', function () {
+    const taskId = this.dataset.taskId;
+    fetch('/tasks/' + taskId + '/start', { method: 'POST' })
+      .then(r => r.json())
+      .then(data => {
+        if (data.error) { alert(data.error); return; }
+        const badge = document.getElementById('statusBadge-' + taskId);
+        if (badge) { badge.className = 'status-badge status-in-progress'; badge.textContent = 'In Progress'; }
+        const item = this.closest('.task-item');
+        if (item) item.dataset.status = 'In Progress';
+        this.remove();
+      });
+  });
+});
+
+// Progress sliders for my own tasks
+document.querySelectorAll('.progress-slider').forEach(slider => {
+  const taskId  = slider.dataset.taskId;
+  const valSpan = document.getElementById('sliderVal-' + taskId);
+  slider.addEventListener('input', () => { valSpan.textContent = slider.value + '%'; });
+  slider.addEventListener('change', () => {
+    fetch('/tasks/' + taskId + '/update_progress', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ progress: parseInt(slider.value) })
+    })
+    .then(r => r.json())
+    .then(data => {
+      if (data.error) { alert(data.error); return; }
+      valSpan.textContent = data.progress + '%';
+      const badge = document.getElementById('statusBadge-' + taskId);
+      if (badge) {
+        badge.className = 'status-badge status-' + data.status.toLowerCase().replace(/ /g, '-');
+        badge.textContent = data.status;
+      }
+      const item = slider.closest('.task-item');
+      if (item) item.dataset.status = data.status;
     });
   });
 });
