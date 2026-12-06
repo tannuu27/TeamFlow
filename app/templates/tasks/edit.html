@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}Edit Task – TeamFlow{% endblock %}
 {% block page_title %}Edit Task{% endblock %}
+
 {% block content %}
 <div class="form-page">
   <div class="form-card">
@@ -19,8 +20,8 @@
           <div class="form-group">
             <label class="form-label">Assign To</label>
             <select name="assignee_id" class="form-select">
-              {% for m in members %}
-                <option value="{{ m.id }}" {% if m.id == task.assignee_id %}selected{% endif %}>{{ m.name }}</option>
+              {% for m in all_users %}
+                <option value="{{ m.id }}" {% if m.id == task.assignee_id %}selected{% endif %}>{{ m.name }} ({{ m.email }})</option>
               {% endfor %}
             </select>
           </div>

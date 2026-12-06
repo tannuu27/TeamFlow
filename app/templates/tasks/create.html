@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}Create Task – TeamFlow{% endblock %}
 {% block page_title %}Create Task{% endblock %}
+
 {% block content %}
 <div class="form-page">
   <div class="form-card">
@@ -18,9 +19,11 @@
         <div class="col-md-6">
           <div class="form-group">
             <label class="form-label">Project <span class="text-danger">*</span></label>
-            <select name="project_id" class="form-select" required>
+            <select name="project_id" class="form-select" id="projectSelect" required>
               <option value="">— Select Project —</option>
-              {% for p in projects %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+              {% for p in projects %}
+                <option value="{{ p.id }}">{{ p.name }}</option>
+              {% endfor %}
             </select>
           </div>
         </div>
@@ -28,8 +31,10 @@
           <div class="form-group">
             <label class="form-label">Assign To <span class="text-danger">*</span></label>
             <select name="assignee_id" class="form-select" required>
-              <option value="">— Select Member —</option>
-              {% for m in members %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}
+              <option value="">— Select User —</option>
+              {% for m in all_users %}
+                <option value="{{ m.id }}">{{ m.name }} ({{ m.email }})</option>
+              {% endfor %}
             </select>
           </div>
         </div>

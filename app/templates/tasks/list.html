@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}Tasks – TeamFlow{% endblock %}
 {% block page_title %}{{ 'All Tasks' if is_leader else 'My Tasks' }}{% endblock %}
+
 {% block content %}
 <div class="page-actions mb-4 d-flex justify-content-between align-items-center flex-wrap gap-2">
   <div class="d-flex gap-2 flex-wrap">
@@ -15,6 +16,7 @@
   </a>
   {% endif %}
 </div>
+
 {% if tasks %}
 <div class="task-list" id="taskListContainer">
   {% for t in tasks %}
@@ -24,14 +26,20 @@
       <div class="task-info">
         {% if is_leader or t.assignee_id == current_user.id %}
           <a href="{{ url_for('main.task_detail', task_id=t.id) }}" class="task-title">{{ t.title }}</a>
-        {% else %}<span class="task-title">{{ t.title }}</span>{% endif %}
+        {% else %}
+          <span class="task-title">{{ t.title }}</span>
+        {% endif %}
         <div class="task-meta">
           <span><i class="bi bi-folder2"></i> {{ t.project.name }}</span>
-          {% if is_leader %}<span><i class="bi bi-person"></i> {{ t.assignee.name }}</span>{% endif %}
+          {% if is_leader %}
+            <span><i class="bi bi-person"></i> {{ t.assignee.name }}</span>
+          {% endif %}
           {% if t.due_date %}
             <span class="{% if t.is_overdue %}text-danger{% elif t.days_remaining is not none and t.days_remaining <= 2 %}text-warning{% else %}text-muted{% endif %}">
               <i class="bi bi-calendar-event"></i>
-              {% if t.is_overdue %}⚠ Overdue{% elif t.days_remaining == 0 %}Due Today!{% else %}{{ t.days_remaining }}d left{% endif %}
+              {% if t.is_overdue %}⚠ Overdue
+              {% elif t.days_remaining == 0 %}Due Today!
+              {% else %}{{ t.days_remaining }}d left{% endif %}
             </span>
           {% endif %}
         </div>
@@ -70,6 +78,7 @@
 </div>
 {% endif %}
 {% endblock %}
+
 {% block scripts %}
 <script>
 document.querySelectorAll('.filter-btn').forEach(btn => {

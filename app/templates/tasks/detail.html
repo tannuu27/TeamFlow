@@ -1,9 +1,14 @@
 {% extends 'base.html' %}
 {% block title %}{{ task.title }} – TeamFlow{% endblock %}
 {% block page_title %}Task Detail{% endblock %}
+
 {% block content %}
 <div class="task-detail-layout">
+
+  <!-- ── Left: Main Info ──────────────────────────────────────────────── -->
   <div class="task-detail-left">
+
+    <!-- Task header card -->
     <div class="section-card task-main-card">
       <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
         <div>
@@ -14,9 +19,12 @@
               {{ task.priority }}
             </span>
             <span class="status-badge status-{{ task.status|lower|replace(' ','-') }}">{{ task.status }}</span>
-            {% if task.is_overdue %}<span class="badge bg-danger">⚠ Overdue</span>
-            {% elif task.days_remaining is not none and task.days_remaining == 0 %}<span class="badge bg-warning text-dark">Due Today</span>
-            {% elif task.days_remaining is not none and task.days_remaining <= 3 %}<span class="badge bg-warning text-dark">{{ task.days_remaining }}d left</span>
+            {% if task.is_overdue %}
+              <span class="badge bg-danger">⚠ Overdue</span>
+            {% elif task.days_remaining is not none and task.days_remaining == 0 %}
+              <span class="badge bg-warning text-dark">Due Today</span>
+            {% elif task.days_remaining is not none and task.days_remaining <= 3 %}
+              <span class="badge bg-warning text-dark">{{ task.days_remaining }}d left</span>
             {% endif %}
           </div>
         </div>
@@ -32,26 +40,49 @@
         </div>
         {% endif %}
       </div>
+
       <p class="task-description">{{ task.description or 'No description provided.' }}</p>
+
       <div class="task-meta-grid">
-        <div class="meta-item"><div class="meta-label">Project</div>
-          <div class="meta-value"><a href="{{ url_for('main.project_detail', project_id=task.project_id) }}">{{ task.project.name }}</a></div></div>
-        <div class="meta-item"><div class="meta-label">Assigned To</div>
+        <div class="meta-item">
+          <div class="meta-label">Project</div>
+          <div class="meta-value">
+            <a href="{{ url_for('main.project_detail', project_id=task.project_id) }}">{{ task.project.name }}</a>
+          </div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Assigned To</div>
           <div class="meta-value d-flex align-items-center gap-2">
             <div class="avatar-xs" style="background:{{ task.assignee.avatar_color }}">{{ task.assignee.initials }}</div>
-            <span>{{ task.assignee.name }}</span></div></div>
-        <div class="meta-item"><div class="meta-label">Created By</div>
-          <div class="meta-value">{{ task.creator.name }}</div></div>
-        <div class="meta-item"><div class="meta-label">Due Date</div>
+            <span>{{ task.assignee.name }}</span>
+          </div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Created By</div>
+          <div class="meta-value">{{ task.creator.name }}</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Due Date</div>
           <div class="meta-value {% if task.is_overdue %}text-danger{% endif %}">
-            {% if task.due_date %}{{ task.due_date.strftime('%d %b %Y') }}{% else %}<span class="text-muted">No deadline</span>{% endif %}
-          </div></div>
-        <div class="meta-item"><div class="meta-label">Created</div>
-          <div class="meta-value text-muted">{{ task.created_at.strftime('%d %b %Y, %H:%M') }}</div></div>
-        <div class="meta-item"><div class="meta-label">Last Updated</div>
-          <div class="meta-value text-muted">{{ task.updated_at.strftime('%d %b %Y, %H:%M') }}</div></div>
+            {% if task.due_date %}
+              {{ task.due_date.strftime('%d %b %Y') }}
+            {% else %}
+              <span class="text-muted">No deadline</span>
+            {% endif %}
+          </div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Created</div>
+          <div class="meta-value text-muted">{{ task.created_at.strftime('%d %b %Y, %H:%M') }}</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Last Updated</div>
+          <div class="meta-value text-muted">{{ task.updated_at.strftime('%d %b %Y, %H:%M') }}</div>
+        </div>
       </div>
     </div>
+
+    <!-- ── Activity Audit Log ──────────────────────────────────────────── -->
     <div class="section-card mt-4">
       <div class="card-header-tf">
         <span><i class="bi bi-clock-history me-2 text-primary"></i>Activity Log</span>
@@ -61,7 +92,11 @@
       <div class="audit-timeline">
         {% for entry in audit %}
         <div class="audit-entry">
-          <div class="audit-dot {% if entry.new_progress is not none and entry.old_progress is not none %}{% if entry.new_progress > (entry.old_progress or 0) %}audit-dot-up{% else %}audit-dot-down{% endif %}{% else %}audit-dot-info{% endif %}"></div>
+          <div class="audit-dot
+            {% if entry.new_progress is not none and entry.old_progress is not none %}
+              {% if entry.new_progress > (entry.old_progress or 0) %}audit-dot-up{% else %}audit-dot-down{% endif %}
+            {% else %}audit-dot-info{% endif %}">
+          </div>
           <div class="audit-body">
             <div class="audit-action">{{ entry.action }}</div>
             {% if entry.old_progress is not none and entry.new_progress is not none and entry.old_progress != entry.new_progress %}
@@ -84,10 +119,15 @@
       <div class="empty-state"><i class="bi bi-clock"></i><p>No activity recorded yet.</p></div>
       {% endif %}
     </div>
+
   </div>
+
+  <!-- ── Right: Progress Card ────────────────────────────────────────── -->
   <div class="task-detail-right">
     <div class="section-card progress-card">
       <div class="card-header-tf"><span><i class="bi bi-graph-up me-2 text-primary"></i>Progress</span></div>
+
+      <!-- Circular ring -->
       <div class="progress-display">
         <div class="progress-circle-wrap">
           <svg viewBox="0 0 120 120" class="progress-ring">
@@ -99,29 +139,41 @@
           <div class="ring-label" id="ringLabel">{{ task.progress }}%</div>
         </div>
       </div>
+
+      <!-- ════════════════════════════════════════════════════════
+           STRICT OWNERSHIP: only the assigned member sees controls.
+           Leader sees read-only view + informational badge.
+           ════════════════════════════════════════════════════════ -->
+
       {% if task.assignee_id == current_user.id and not current_user.is_leader %}
+      <!-- Assigned member: full slider + status buttons -->
       <div class="slider-section mt-4">
         <label class="form-label fw-semibold">Update Your Progress</label>
         <input type="range" class="progress-slider w-100" id="detailSlider"
-               min="0" max="100" value="{{ task.progress }}" data-task-id="{{ task.id }}"/>
+               min="0" max="100" value="{{ task.progress }}"
+               data-task-id="{{ task.id }}"/>
         <div class="d-flex justify-content-between mt-1">
           <small class="text-muted">0%</small>
           <span class="fw-bold text-primary" id="detailSliderVal">{{ task.progress }}%</span>
           <small class="text-muted">100%</small>
         </div>
       </div>
+
       <div class="mt-4">
         <label class="form-label fw-semibold">Update Status</label>
         <div class="d-flex gap-2 flex-wrap">
           {% for s in ['To-Do', 'In Progress', 'Done'] %}
           <button class="btn btn-sm {% if task.status == s %}btn-primary{% else %}btn-outline-secondary{% endif %} status-btn"
                   data-status="{{ s }}" data-task-id="{{ task.id }}">
-            {% if s == 'Done' %}✅{% elif s == 'In Progress' %}🔵{% else %}⬜{% endif %} {{ s }}
+            {% if s == 'Done' %}✅{% elif s == 'In Progress' %}🔵{% else %}⬜{% endif %}
+            {{ s }}
           </button>
           {% endfor %}
         </div>
       </div>
+
       {% elif current_user.is_leader %}
+      <!-- Leader: view-only badge -->
       <div class="leader-view-only mt-3">
         <div class="view-only-badge">
           <i class="bi bi-eye me-2"></i>
@@ -146,7 +198,9 @@
           </a>
         </div>
       </div>
+
       {% else %}
+      <!-- Different member: cannot touch this task -->
       <div class="leader-view-only mt-3">
         <div class="view-only-badge view-only-warning">
           <i class="bi bi-lock me-2"></i>
@@ -154,44 +208,66 @@
         </div>
       </div>
       {% endif %}
+
     </div>
   </div>
+
 </div>
 {% endblock %}
+
 {% block scripts %}
 <script>
-const taskId = {{ task.id }};
-const ringFg = document.getElementById('ringFg');
-const ringLabel = document.getElementById('ringLabel');
+const taskId        = {{ task.id }};
+const ringFg        = document.getElementById('ringFg');
+const ringLabel     = document.getElementById('ringLabel');
 const circumference = 314.16;
-function updateRing(p) {
-  if (ringFg) ringFg.style.strokeDashoffset = circumference - (circumference * p / 100);
-  if (ringLabel) ringLabel.textContent = p + '%';
+
+function updateRing(progress) {
+  if (!ringFg) return;
+  ringFg.style.strokeDashoffset = circumference - (circumference * progress / 100);
+  ringLabel.textContent = progress + '%';
 }
-const slider = document.getElementById('detailSlider');
+
+const slider   = document.getElementById('detailSlider');
 const valLabel = document.getElementById('detailSliderVal');
+
 if (slider) {
-  slider.addEventListener('input', () => { valLabel.textContent = slider.value + '%'; updateRing(parseInt(slider.value)); });
-  slider.addEventListener('change', () => postProgress({ progress: parseInt(slider.value) }));
+  slider.addEventListener('input', () => {
+    valLabel.textContent = slider.value + '%';
+    updateRing(parseInt(slider.value));
+  });
+  slider.addEventListener('change', () => {
+    postProgress({ progress: parseInt(slider.value) });
+  });
 }
+
 document.querySelectorAll('.status-btn').forEach(btn => {
   btn.addEventListener('click', function () {
-    postProgress({ status: this.dataset.status });
-    document.querySelectorAll('.status-btn').forEach(b => b.className = 'btn btn-sm btn-outline-secondary status-btn');
+    const newStatus = this.dataset.status;
+    postProgress({ status: newStatus });
+    document.querySelectorAll('.status-btn').forEach(b => {
+      b.className = 'btn btn-sm btn-outline-secondary status-btn';
+    });
     this.className = 'btn btn-sm btn-primary status-btn';
   });
 });
+
 function postProgress(payload) {
   fetch('/tasks/' + taskId + '/update_progress', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
-  }).then(r => r.json()).then(data => {
+  })
+  .then(r => r.json())
+  .then(data => {
     if (data.error) { alert(data.error); return; }
-    if (slider) slider.value = data.progress;
+    if (slider)   slider.value = data.progress;
     if (valLabel) valLabel.textContent = data.progress + '%';
     updateRing(data.progress);
+    // Reload to show new audit entry
     setTimeout(() => location.reload(), 600);
-  }).catch(() => alert('Update failed. Please try again.'));
+  })
+  .catch(() => alert('Update failed. Please try again.'));
 }
 </script>
 {% endblock %}
