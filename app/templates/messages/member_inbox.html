@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block title %}Messages – TeamFlow{% endblock %}
+{% block page_title %}Messages{% endblock %}
+{% block content %}
+<div class="messages-layout">
+  <div class="msg-sidebar">
+    <div class="msg-sidebar-header">Conversations</div>
+    {% if leader %}
+    <a href="{{ url_for('main.message_thread', other_id=leader.id) }}" class="msg-contact">
+      <div class="avatar-sm" style="background:{{ leader.avatar_color }}">{{ leader.initials }}</div>
+      <div class="msg-contact-info"><div class="msg-contact-name">{{ leader.name }}</div><div class="text-muted small">Team Leader (Private)</div></div>
+    </a>
+    {% endif %}
+    <div class="msg-sidebar-header mt-3">Team Channels</div>
+    {% set my_projects = current_user.projects %}
+    {% set shown = [] %}
+    {% for p in my_projects %}{% for m in p.members %}
+      {% if m.id != current_user.id and m.id not in shown %}
+        {% set _ = shown.append(m.id) %}
+        <a href="{{ url_for('main.team_channel', other_id=m.id) }}" class="msg-contact">
+          <div class="avatar-sm" style="background:{{ m.avatar_color }}">{{ m.initials }}</div>
+          <div class="msg-contact-info"><div class="msg-contact-name">{{ m.name }}</div><div class="text-muted small">Team Chat</div></div>
+        </a>
+      {% endif %}
+    {% endfor %}{% endfor %}
+  </div>
+  <div class="msg-main">
+    <div class="msg-empty-state">
+      <i class="bi bi-chat-square-dots"></i>
+      <h4>Select a conversation</h4>
+      <p class="text-muted">Message your Team Leader privately or chat with teammates.</p>
+    </div>
+  </div>
+</div>
+{% endblock %}

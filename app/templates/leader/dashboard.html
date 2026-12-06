@@ -1,0 +1,175 @@
+{% extends 'base.html' %}
+{% block title %}Leader Dashboard – TeamFlow{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+{% block content %}
+<div class="dash-banner">
+  <div class="dash-banner-content">
+    <div>
+      <h2 class="dash-banner-title">Welcome back, {{ current_user.name }} 👋</h2>
+      <p class="dash-banner-sub">Here's your team overview for today, {{ now.strftime('%A, %d %B %Y') }}</p>
+    </div>
+    <div class="dash-banner-actions">
+      <a href="{{ url_for('main.create_project') }}" class="btn btn-white-outline"><i class="bi bi-folder-plus me-1"></i>New Project</a>
+      <a href="{{ url_for('main.create_task') }}" class="btn btn-white"><i class="bi bi-plus-circle me-1"></i>Assign Task</a>
+      <a href="{{ url_for('main.export_csv') }}" class="btn btn-white-outline"><i class="bi bi-file-earmark-spreadsheet me-1"></i>Export CSV</a>
+    </div>
+  </div>
+</div>
+<div class="stats-row mt-4">
+  <div class="stat-card stat-purple">
+    <div class="stat-icon-wrap stat-bg-purple"><i class="bi bi-folder2-open"></i></div>
+    <div class="stat-info"><div class="stat-value">{{ projects|length }}</div><div class="stat-label">Active Projects</div></div>
+    <div class="stat-trend"><i class="bi bi-arrow-up-right"></i></div>
+  </div>
+  <div class="stat-card stat-green">
+    <div class="stat-icon-wrap stat-bg-green"><i class="bi bi-check2-all"></i></div>
+    <div class="stat-info"><div class="stat-value">{{ all_tasks|length }}</div><div class="stat-label">Total Tasks</div></div>
+    <div class="stat-trend"><i class="bi bi-arrow-up-right"></i></div>
+  </div>
+  <div class="stat-card stat-orange">
+    <div class="stat-icon-wrap stat-bg-orange"><i class="bi bi-people-fill"></i></div>
+    <div class="stat-info"><div class="stat-value">{{ members|length }}</div><div class="stat-label">Team Members</div></div>
+    <div class="stat-trend text-muted"><i class="bi bi-dash"></i></div>
+  </div>
+  <div class="stat-card stat-red">
+    <div class="stat-icon-wrap stat-bg-red"><i class="bi bi-exclamation-triangle-fill"></i></div>
+    <div class="stat-info"><div class="stat-value">{{ urgent_tasks|length }}</div><div class="stat-label">Urgent / High</div></div>
+    <div class="stat-trend text-danger"><i class="bi bi-arrow-up-right"></i></div>
+  </div>
+</div>
+<div class="charts-row mt-4">
+  <div class="chart-card">
+    <div class="card-header-tf"><span><i class="bi bi-bar-chart-fill me-2 text-primary"></i>Project Progress</span></div>
+    {% if project_chart.labels %}
+    <div class="chart-container"><canvas id="projectChart"></canvas></div>
+    {% else %}
+    <div class="empty-state"><i class="bi bi-bar-chart"></i><p>No projects yet.</p></div>
+    {% endif %}
+  </div>
+  <div class="chart-card">
+    <div class="card-header-tf"><span><i class="bi bi-person-lines-fill me-2 text-success"></i>Member Avg Progress</span></div>
+    {% if member_chart.labels %}
+    <div class="chart-container"><canvas id="memberChart"></canvas></div>
+    {% else %}
+    <div class="empty-state"><i class="bi bi-people"></i><p>No members yet.</p></div>
+    {% endif %}
+  </div>
+</div>
+<div class="section-card mt-4">
+  <div class="card-header-tf">
+    <span><i class="bi bi-table me-2 text-primary"></i>Member Progress Matrix</span>
+    <a href="{{ url_for('main.members') }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-people me-1"></i>Manage Team</a>
+  </div>
+  {% if matrix %}
+  <div class="table-responsive">
+    <table class="table tf-table">
+      <thead><tr><th>Member</th><th>Assigned</th><th>Done</th><th>Overdue</th><th>Avg Progress</th><th></th></tr></thead>
+      <tbody>
+        {% for row in matrix %}
+        <tr>
+          <td><div class="d-flex align-items-center gap-2">
+            <div class="avatar-xs" style="background:{{ row.user.avatar_color }}">{{ row.user.initials }}</div>
+            <div><div class="fw-semibold">{{ row.user.name }}</div>
+            <div class="text-muted" style="font-size:11px">{{ row.user.email }}</div></div>
+          </div></td>
+          <td><span class="badge bg-secondary-soft">{{ row.total }}</span></td>
+          <td><span class="badge bg-success-soft">{{ row.done }}</span></td>
+          <td>{% if row.overdue > 0 %}<span class="badge bg-danger-soft">{{ row.overdue }} overdue</span>{% else %}<span class="text-muted small">—</span>{% endif %}</td>
+          <td style="min-width:160px"><div class="progress-wrap">
+            <div class="progress tf-progress" style="flex:1"><div class="progress-bar" style="width:{{ row.avg }}%;background:{{ row.user.avatar_color }}"></div></div>
+            <span class="progress-label fw-semibold">{{ row.avg }}%</span>
+          </div></td>
+          <td><a href="{{ url_for('main.member_detail', user_id=row.user.id) }}" class="btn btn-xs btn-outline-primary"><i class="bi bi-eye me-1"></i>View Details</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state"><i class="bi bi-people"></i><p>No team members yet.</p></div>
+  {% endif %}
+</div>
+<div class="section-card mt-4">
+  <div class="card-header-tf">
+    <span><i class="bi bi-folder2-open me-2 text-primary"></i>Projects Overview</span>
+    <a href="{{ url_for('main.create_project') }}" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg me-1"></i>New Project</a>
+  </div>
+  {% if projects %}
+  <div class="table-responsive">
+    <table class="table tf-table">
+      <thead><tr><th>Project</th><th>Members</th><th>Tasks</th><th>Progress</th><th>Deadline</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for p in projects %}
+        <tr>
+          <td><a href="{{ url_for('main.project_detail', project_id=p.id) }}" class="project-link">{{ p.name }}</a></td>
+          <td><div class="avatar-stack">{% for m in p.members[:4] %}<div class="avatar-xs" style="background:{{ m.avatar_color }}" title="{{ m.name }}">{{ m.initials }}</div>{% endfor %}{% if p.members|length > 4 %}<div class="avatar-xs avatar-more">+{{ p.members|length - 4 }}</div>{% endif %}</div></td>
+          <td><span class="text-muted">{{ p.done_tasks }}/{{ p.total_tasks }}</span></td>
+          <td style="min-width:140px"><div class="progress-wrap"><div class="progress tf-progress" style="flex:1"><div class="progress-bar" style="width:{{ p.progress }}%"></div></div><span class="progress-label">{{ p.progress }}%</span></div></td>
+          <td>{% if p.deadline %}<span class="deadline-badge {% if p.deadline < now %}deadline-overdue{% elif (p.deadline - now).days <= 7 %}deadline-soon{% else %}deadline-ok{% endif %}"><i class="bi bi-calendar2 me-1"></i>{{ p.deadline.strftime('%d %b %Y') }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+          <td><a href="{{ url_for('main.project_detail', project_id=p.id) }}" class="btn-action" title="View"><i class="bi bi-eye"></i></a><a href="{{ url_for('main.edit_project', project_id=p.id) }}" class="btn-action" title="Edit"><i class="bi bi-pencil"></i></a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state"><i class="bi bi-folder-plus"></i><p>No projects yet. <a href="{{ url_for('main.create_project') }}">Create your first project</a>.</p></div>
+  {% endif %}
+</div>
+<div class="section-card mt-4">
+  <div class="card-header-tf">
+    <span><i class="bi bi-fire me-2 text-danger"></i>Urgent &amp; High Priority Tasks</span>
+    <a href="{{ url_for('main.create_task') }}" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg me-1"></i>New Task</a>
+  </div>
+  {% if urgent_tasks %}
+  <div class="task-list">
+    {% for t in urgent_tasks[:8] %}
+    <div class="task-item">
+      <div class="task-left">
+        <span class="priority-badge priority-{{ t.priority|lower }}">{{ t.priority }}</span>
+        <div class="task-info">
+          <a href="{{ url_for('main.task_detail', task_id=t.id) }}" class="task-title">{{ t.title }}</a>
+          <div class="task-meta">
+            <span><i class="bi bi-person"></i> {{ t.assignee.name }}</span>
+            <span><i class="bi bi-folder2"></i> {{ t.project.name }}</span>
+            {% if t.due_date %}<span class="deadline-inline {% if t.is_overdue %}dl-overdue{% elif t.days_remaining is not none and t.days_remaining <= 3 %}dl-soon{% else %}dl-ok{% endif %}"><i class="bi bi-calendar-event"></i>{% if t.is_overdue %}Overdue{% elif t.days_remaining == 0 %}Due Today{% else %}{{ t.days_remaining }}d left{% endif %}</span>{% endif %}
+          </div>
+        </div>
+      </div>
+      <div class="task-right">
+        <span class="status-badge status-{{ t.status|lower|replace(' ','-') }}">{{ t.status }}</span>
+        <div class="progress-wrap"><div class="progress tf-progress" style="width:90px"><div class="progress-bar" style="width:{{ t.progress }}%"></div></div><span class="progress-label">{{ t.progress }}%</span></div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state"><i class="bi bi-check-circle text-success"></i><p>No urgent tasks — great work!</p></div>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const projectChartData = {{ project_chart | tojson }};
+const memberChartData  = {{ member_chart  | tojson }};
+const pcEl = document.getElementById('projectChart');
+if (pcEl && projectChartData.labels.length) {
+  new Chart(pcEl, {
+    type: 'bar',
+    data: { labels: projectChartData.labels, datasets: [{ label: 'Progress %', data: projectChartData.progress, backgroundColor: projectChartData.colors, borderRadius: 8, borderSkipped: false }] },
+    options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => ' ' + ctx.parsed.x + '%' } } },
+      scales: { x: { beginAtZero: true, max: 100, ticks: { callback: v => v + '%' }, grid: { color: 'rgba(148,163,184,0.15)' } }, y: { grid: { display: false } } } }
+  });
+}
+const mcEl = document.getElementById('memberChart');
+if (mcEl && memberChartData.labels.length) {
+  new Chart(mcEl, {
+    type: 'doughnut',
+    data: { labels: memberChartData.labels, datasets: [{ data: memberChartData.values, backgroundColor: memberChartData.colors, borderWidth: 3, borderColor: document.documentElement.getAttribute('data-theme') === 'dark' ? '#1e293b' : '#ffffff', hoverOffset: 10 }] },
+    options: { responsive: true, maintainAspectRatio: false, cutout: '68%',
+      plugins: { legend: { position: 'bottom', labels: { padding: 16, usePointStyle: true } }, tooltip: { callbacks: { label: ctx => ' ' + ctx.label + ': ' + ctx.parsed + '%' } } } }
+  });
+}
+</script>
+{% endblock %}

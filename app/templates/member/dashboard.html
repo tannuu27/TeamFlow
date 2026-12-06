@@ -1,0 +1,111 @@
+{% extends 'base.html' %}
+{% block title %}My Dashboard – TeamFlow{% endblock %}
+{% block page_title %}My Dashboard{% endblock %}
+{% block content %}
+<div class="dash-banner dash-banner-member">
+  <div class="dash-banner-content">
+    <div>
+      <h2 class="dash-banner-title">Hello, {{ current_user.name }} 👋</h2>
+      <p class="dash-banner-sub">{{ now.strftime('%A, %d %B %Y') }} — stay on track with your tasks!</p>
+    </div>
+  </div>
+</div>
+{% set done  = my_tasks|selectattr('status','equalto','Done')|list %}
+{% set inpro = my_tasks|selectattr('status','equalto','In Progress')|list %}
+{% set over  = my_tasks|selectattr('is_overdue')|list %}
+<div class="stats-row mt-4">
+  <div class="stat-card stat-purple"><div class="stat-icon-wrap stat-bg-purple"><i class="bi bi-check2-square"></i></div><div class="stat-info"><div class="stat-value">{{ my_tasks|length }}</div><div class="stat-label">My Tasks</div></div></div>
+  <div class="stat-card stat-green"><div class="stat-icon-wrap stat-bg-green"><i class="bi bi-check-circle-fill"></i></div><div class="stat-info"><div class="stat-value">{{ done|length }}</div><div class="stat-label">Completed</div></div></div>
+  <div class="stat-card stat-orange"><div class="stat-icon-wrap stat-bg-orange"><i class="bi bi-arrow-repeat"></i></div><div class="stat-info"><div class="stat-value">{{ inpro|length }}</div><div class="stat-label">In Progress</div></div></div>
+  <div class="stat-card stat-red"><div class="stat-icon-wrap stat-bg-red"><i class="bi bi-exclamation-triangle-fill"></i></div><div class="stat-info"><div class="stat-value">{{ over|length }}</div><div class="stat-label">Overdue</div></div></div>
+</div>
+<div class="charts-row mt-4">
+  <div class="chart-card">
+    <div class="card-header-tf"><span><i class="bi bi-pie-chart-fill me-2 text-primary"></i>My Task Status</span></div>
+    {% if my_tasks %}<div class="chart-container"><canvas id="myTaskChart"></canvas></div>
+    {% else %}<div class="empty-state"><i class="bi bi-inbox"></i><p>No tasks yet.</p></div>{% endif %}
+  </div>
+  <div class="chart-card">
+    <div class="card-header-tf"><span><i class="bi bi-people me-2 text-success"></i>Team Progress</span><small class="text-muted">(overall % only)</small></div>
+    {% if peer_progress %}
+      {% for pp in peer_progress %}
+      <div class="peer-progress-row">
+        <div class="avatar-xs" style="background:{{ pp.user.avatar_color }}">{{ pp.user.initials }}</div>
+        <div class="peer-info">
+          <div class="peer-name">{{ pp.user.name }}</div>
+          <div class="progress-wrap"><div class="progress tf-progress" style="flex:1"><div class="progress-bar" style="width:{{ pp.avg }}%;background:{{ pp.user.avatar_color }}"></div></div><span class="progress-label fw-semibold">{{ pp.avg }}%</span></div>
+          <small class="text-muted">{{ pp.total }} task(s)</small>
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}<div class="empty-state"><i class="bi bi-people"></i><p>No teammates found.</p></div>{% endif %}
+  </div>
+</div>
+<div class="section-card mt-4">
+  <div class="card-header-tf"><span><i class="bi bi-check2-square me-2 text-primary"></i>My Tasks</span><span class="badge bg-primary-soft text-primary">{{ my_tasks|length }} total</span></div>
+  {% if my_tasks %}
+  <div class="task-list">
+    {% for t in my_tasks %}
+    <div class="task-item">
+      <div class="task-left">
+        <span class="priority-badge priority-{{ t.priority|lower }}">{{ t.priority }}</span>
+        <div class="task-info">
+          <a href="{{ url_for('main.task_detail', task_id=t.id) }}" class="task-title">{{ t.title }}</a>
+          <div class="task-meta">
+            <span><i class="bi bi-folder2"></i> {{ t.project.name }}</span>
+            {% if t.due_date %}<span class="deadline-inline {% if t.is_overdue %}dl-overdue{% elif t.days_remaining is not none and t.days_remaining <= 2 %}dl-soon{% else %}dl-ok{% endif %}"><i class="bi bi-calendar-event"></i>{% if t.is_overdue %}⚠ Overdue{% elif t.days_remaining == 0 %}Due Today!{% else %}{{ t.days_remaining }}d left{% endif %}</span>{% endif %}
+          </div>
+        </div>
+      </div>
+      <div class="task-right">
+        <span class="status-badge status-{{ t.status|lower|replace(' ','-') }}" id="statusBadge-{{ t.id }}">{{ t.status }}</span>
+        <div class="inline-progress"><input type="range" class="progress-slider" min="0" max="100" value="{{ t.progress }}" data-task-id="{{ t.id }}" title="{{ t.progress }}%"/><span class="slider-val" id="sliderVal-{{ t.id }}">{{ t.progress }}%</span></div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}<div class="empty-state"><i class="bi bi-inbox"></i><p>No tasks assigned yet.</p></div>{% endif %}
+</div>
+<div class="section-card mt-4">
+  <div class="card-header-tf"><span><i class="bi bi-folder2-open me-2 text-primary"></i>My Projects</span></div>
+  {% if projects %}{% for p in projects %}
+  <div class="project-mini">
+    <div class="d-flex justify-content-between align-items-center mb-1">
+      <div class="project-mini-name"><a href="{{ url_for('main.project_detail', project_id=p.id) }}">{{ p.name }}</a></div>
+      {% if p.deadline %}<span class="deadline-inline {% if p.deadline < now %}dl-overdue{% elif (p.deadline - now).days <= 7 %}dl-soon{% else %}dl-ok{% endif %}" style="font-size:11px"><i class="bi bi-calendar2"></i> {{ p.deadline.strftime('%d %b %Y') }}</span>{% endif %}
+    </div>
+    <div class="progress-wrap"><div class="progress tf-progress" style="flex:1"><div class="progress-bar" style="width:{{ p.progress }}%"></div></div><span class="progress-label">{{ p.progress }}%</span></div>
+  </div>
+  {% endfor %}{% else %}
+  <div class="empty-state"><i class="bi bi-folder"></i><p>Not assigned to any project.</p></div>{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const myChartData = {{ my_chart | tojson }};
+const mcEl = document.getElementById('myTaskChart');
+if (mcEl) {
+  new Chart(mcEl, {
+    type: 'doughnut',
+    data: { labels: myChartData.labels, datasets: [{ data: myChartData.values, backgroundColor: myChartData.colors, borderWidth: 3, borderColor: document.documentElement.getAttribute('data-theme') === 'dark' ? '#1e293b' : '#ffffff', hoverOffset: 10 }] },
+    options: { responsive: true, maintainAspectRatio: false, cutout: '68%', plugins: { legend: { position: 'bottom', labels: { padding: 16, usePointStyle: true } } } }
+  });
+}
+document.querySelectorAll('.progress-slider').forEach(slider => {
+  const taskId = slider.dataset.taskId;
+  const valSpan = document.getElementById('sliderVal-' + taskId);
+  slider.addEventListener('input', () => { valSpan.textContent = slider.value + '%'; });
+  slider.addEventListener('change', () => {
+    fetch('/tasks/' + taskId + '/update_progress', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ progress: parseInt(slider.value) })
+    }).then(r => r.json()).then(data => {
+      if (data.error) { alert(data.error); return; }
+      valSpan.textContent = data.progress + '%';
+      const badge = document.getElementById('statusBadge-' + taskId);
+      if (badge) { badge.className = 'status-badge status-' + data.status.toLowerCase().replace(/ /g, '-'); badge.textContent = data.status; }
+    }).catch(() => alert('Failed to update. Please try again.'));
+  });
+});
+</script>
+{% endblock %}

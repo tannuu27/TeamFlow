@@ -1,0 +1,56 @@
+{% extends 'base.html' %}
+{% block title %}Messages – TeamFlow{% endblock %}
+{% block page_title %}Messages{% endblock %}
+{% block content %}
+<div class="messages-layout">
+  <div class="msg-sidebar">
+    <div class="msg-sidebar-header">Private Conversations</div>
+    {% for m in members %}
+    <a href="{{ url_for('main.message_thread', other_id=m.id) }}" class="msg-contact">
+      <div class="avatar-sm" style="background:{{ m.avatar_color }}">{{ m.initials }}</div>
+      <div class="msg-contact-info">
+        <div class="msg-contact-name">{{ m.name }}</div>
+        <div class="msg-contact-email text-muted small">{{ m.email }}</div>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  <div class="msg-main">
+    <div class="msg-empty-state">
+      <i class="bi bi-chat-square-dots"></i>
+      <h4>Select a member to message</h4>
+      <p class="text-muted">Or send a broadcast announcement to everyone.</p>
+    </div>
+    <div class="broadcast-section mt-4">
+      <div class="card-header-tf"><span><i class="bi bi-megaphone me-2"></i>Broadcast to All Members</span></div>
+      <div class="broadcast-form">
+        <textarea id="broadcastMsg" class="form-control" rows="3" placeholder="Type an announcement for all team members..."></textarea>
+        <button class="btn btn-primary mt-2" id="sendBroadcastBtn"><i class="bi bi-send me-1"></i>Send Broadcast</button>
+      </div>
+      <div class="mt-4">
+        <div class="fw-semibold mb-2 text-muted small">Recent Broadcasts</div>
+        {% for b in broadcasts %}
+        <div class="broadcast-item">
+          <div class="broadcast-content">{{ b.content }}</div>
+          <div class="text-muted small">{{ b.created_at.strftime('%d %b %Y, %H:%M') }}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById('sendBroadcastBtn').addEventListener('click', () => {
+  const content = document.getElementById('broadcastMsg').value.trim();
+  if (!content) return;
+  fetch('/messages/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content, channel: 'broadcast' }) })
+  .then(r => r.json()).then(data => {
+    if (data.status === 'sent') { document.getElementById('broadcastMsg').value = ''; alert('Broadcast sent!'); location.reload(); }
+    else { alert(data.error || 'Failed to send broadcast.'); }
+  });
+});
+</script>
+{% endblock %}
