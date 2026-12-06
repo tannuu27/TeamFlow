@@ -1,30 +1,54 @@
 import csv
+import csv
 import io
+import logging
 from datetime import datetime
 from flask import (Blueprint, render_template, redirect, url_for,
-                   request, flash, jsonify, abort, Response)
+                   request, flash, jsonify, abort, Response, session)
 from flask_login import login_user, logout_user, login_required, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
 from sqlalchemy import or_, and_
 
-from app import db
+from app import db, mail
 from app.models import User, Project, Task, Notification, Message, TaskAudit
 
 main = Blueprint('main', __name__)
+logger = logging.getLogger(__name__)
 
-
-# ──────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
 # Helpers
-# ──────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
+
+AVATAR_COLORS = [
+    '#4f46e5','#059669','#dc2626','#d97706',
+    '#0891b2','#7c3aed','#db2777','#ea580c',
+    '#16a34a','#2563eb','#9333ea','#c2410c',
+]
+
+
+def _next_color():
+    count = User.query.count()
+    return AVATAR_COLORS[count % len(AVATAR_COLORS)]
+
 
 def leader_required(f):
     from functools import wraps
     @wraps(f)
     def decorated(*args, **kwargs):
-        if not current_user.is_authenticated or not current_user.is_leader:
+        if not current_user.is_authenticated:
+            abort(403)
+        # In dual-role, check session view mode
+        if _effective_role() != 'leader':
             abort(403)
         return f(*args, **kwargs)
     return decorated
+
+
+def _effective_role():
+    """Return the view mode the user is currently browsing in."""
+    if not current_user.is_authenticated:
+        return 'member'
+    return session.get('view_mode', current_user.role)
 
 
 def notify(user_id, message, ntype='info', link=None):
@@ -32,29 +56,46 @@ def notify(user_id, message, ntype='info', link=None):
     db.session.add(n)
 
 
-def _member_matrix():
-    """Return per-member stats used by the leader dashboard."""
-    members = User.query.filter_by(role='member').all()
-    matrix = []
-    for m in members:
-        tasks = m.tasks_assigned.all()
-        total = len(tasks)
-        done  = sum(1 for t in tasks if t.status == 'Done')
-        over  = sum(1 for t in tasks if t.is_overdue)
-        avg   = int(sum(t.progress for t in tasks) / total) if total else 0
-        matrix.append({
-            'user':    m,
-            'total':   total,
-            'done':    done,
-            'overdue': over,
-            'avg':     avg,
-        })
-    return matrix
+def _send_email(to, subject, body):
+    """Send an email; silently log and continue on failure."""
+    try:
+        from flask_mail import Message as MailMessage
+        from flask import current_app
+        if not current_app.config.get('MAIL_USERNAME'):
+            logger.info('[Mail disabled] To:%s | %s', to, subject)
+            return
+        msg = MailMessage(subject, recipients=[to], body=body)
+        mail.send(msg)
+    except Exception as exc:
+        logger.warning('Email send failed: %s', exc)
 
 
-# ──────────────────────────────────────────────────────────────────────────────
+def _member_matrix(leader_id):
+    """Return per-member stats for projects led by leader_id."""
+    project_ids = [p.id for p in Project.query.filter_by(leader_id=leader_id).all()]
+    if not project_ids:
+        return []
+    # Collect unique members across those projects
+    seen = set()
+    rows = []
+    for pid in project_ids:
+        project = Project.query.get(pid)
+        for m in project.members:
+            if m.id in seen:
+                continue
+            seen.add(m.id)
+            tasks = Task.query.filter_by(assignee_id=m.id, project_id=pid).all()
+            total = len(tasks)
+            done  = sum(1 for t in tasks if t.status == 'Done')
+            over  = sum(1 for t in tasks if t.is_overdue)
+            avg   = int(sum(t.progress for t in tasks) / total) if total else 0
+            rows.append({'user': m, 'total': total, 'done': done, 'overdue': over, 'avg': avg})
+    return rows
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Auth
-# ──────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
 
 @main.route('/', methods=['GET'])
 def index():
@@ -73,7 +114,13 @@ def login():
         user = User.query.filter_by(email=email).first()
         if user and check_password_hash(user.password, password):
             login_user(user, remember=True)
+            # Set default view to their primary role
+            session['view_mode'] = user.role
             flash(f'Welcome back, {user.name}!', 'success')
+            # If this user was an invited/pending member, activate them
+            if user.is_pending:
+                user.is_pending = False
+                db.session.commit()
             return redirect(url_for('main.dashboard'))
         flash('Invalid email or password.', 'danger')
     return render_template('auth/login.html')
@@ -90,7 +137,6 @@ def register():
         confirm  = request.form.get('confirm_password', '')
         role     = request.form.get('role', 'member')
 
-        # Validation
         if not name or not email or not password or not confirm:
             flash('All fields are required.', 'danger')
             return render_template('auth/register.html')
@@ -103,20 +149,34 @@ def register():
         if len(password) < 6:
             flash('Password must be at least 6 characters.', 'danger')
             return render_template('auth/register.html')
-        if User.query.filter_by(email=email).first():
+
+        existing = User.query.filter_by(email=email).first()
+        if existing and not existing.is_pending:
             flash('An account with that email already exists.', 'danger')
             return render_template('auth/register.html')
 
-        # Pick a distinct avatar colour based on role
-        color = '#4f46e5' if role == 'leader' else '#059669'
+        if existing and existing.is_pending:
+            # Activate the invited account
+            existing.name       = name
+            existing.password   = generate_password_hash(password)
+            existing.role       = role
+            existing.is_pending = False
+            existing.avatar_color = _next_color()
+            db.session.commit()
+            login_user(existing, remember=True)
+            session['view_mode'] = role
+            flash(f'Welcome to TeamFlow, {name}! Your invited account is now active.', 'success')
+            return redirect(url_for('main.dashboard'))
+
+        color = _next_color()
         user = User(name=name, email=email,
                     password=generate_password_hash(password),
                     role=role, avatar_color=color)
         db.session.add(user)
         db.session.commit()
-
         login_user(user, remember=True)
-        flash(f'Welcome to TeamFlow, {name}! Your account has been created.', 'success')
+        session['view_mode'] = role
+        flash(f'Welcome to TeamFlow, {name}!', 'success')
         return redirect(url_for('main.dashboard'))
     return render_template('auth/register.html')
 
@@ -125,56 +185,71 @@ def register():
 @login_required
 def logout():
     logout_user()
+    session.pop('view_mode', None)
     flash('You have been logged out.', 'info')
     return redirect(url_for('main.login'))
 
 
-# ──────────────────────────────────────────────────────────────────────────────
+@main.route('/switch_view/<mode>')
+@login_required
+def switch_view(mode):
+    if mode in ('leader', 'member'):
+        session['view_mode'] = mode
+    return redirect(request.referrer or url_for('main.dashboard'))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Dashboard
-# ──────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
 
 @main.route('/dashboard')
 @login_required
 def dashboard():
-    if current_user.is_leader:
+    view = _effective_role()
+    if view == 'leader':
         projects  = Project.query.filter_by(leader_id=current_user.id).all()
-        members   = User.query.filter_by(role='member').all()
+        # For member matrix, use all roles
+        all_members_set = set()
+        for p in projects:
+            for m in p.members:
+                all_members_set.add(m)
+        members   = list(all_members_set)
         all_tasks = Task.query.join(Project).filter(Project.leader_id == current_user.id).all()
         urgent    = [t for t in all_tasks if t.priority in ('Urgent', 'High') and t.status != 'Done']
         urgent.sort(key=lambda t: t.priority_level)
 
-        # Chart data embedded in template (never blank)
         project_chart = {
             'labels':   [p.name for p in projects],
             'progress': [p.progress for p in projects],
-            'colors':   ['#4f46e5', '#059669', '#dc2626', '#d97706', '#0891b2',
-                         '#7c3aed', '#db2777', '#ea580c'][:len(projects)],
+            'colors':   AVATAR_COLORS[:len(projects)],
         }
-        member_colors = [m.avatar_color for m in members]
-        member_chart  = {
+        member_chart = {
             'labels': [m.name for m in members],
             'values': [],
-            'colors': member_colors,
+            'colors': [m.avatar_color for m in members],
         }
         for m in members:
-            tasks = m.tasks_assigned.all()
-            avg   = int(sum(t.progress for t in tasks) / len(tasks)) if tasks else 0
+            tasks = Task.query.filter(
+                Task.assignee_id == m.id,
+                Task.project_id.in_([p.id for p in projects])
+            ).all()
+            avg = int(sum(t.progress for t in tasks) / len(tasks)) if tasks else 0
             member_chart['values'].append(avg)
 
-        matrix = _member_matrix()
-
+        matrix = _member_matrix(current_user.id)
         return render_template('leader/dashboard.html',
-                               projects=projects,
-                               members=members,
-                               all_tasks=all_tasks,
-                               urgent_tasks=urgent,
+                               projects=projects, members=members,
+                               all_tasks=all_tasks, urgent_tasks=urgent,
                                project_chart=project_chart,
-                               member_chart=member_chart,
-                               matrix=matrix)
+                               member_chart=member_chart, matrix=matrix)
     else:
         my_tasks = current_user.tasks_assigned.all()
         my_tasks = sorted(my_tasks, key=lambda t: (t.priority_level, t.due_date or datetime.max))
-        projects = current_user.projects
+        # Projects where user is a member OR a leader
+        member_projects = list(current_user.projects)
+        led_projects    = Project.query.filter_by(leader_id=current_user.id).all()
+        all_projects    = {p.id: p for p in member_projects + led_projects}
+        projects        = list(all_projects.values())
 
         peer_ids = set()
         for p in projects:
@@ -188,7 +263,6 @@ def dashboard():
             avg = int(sum(t.progress for t in peer_tasks) / len(peer_tasks)) if peer_tasks else 0
             peer_progress.append({'user': peer, 'avg': avg, 'total': len(peer_tasks)})
 
-        # Chart: my task statuses as a doughnut
         done_count  = sum(1 for t in my_tasks if t.status == 'Done')
         inpro_count = sum(1 for t in my_tasks if t.status == 'In Progress')
         todo_count  = sum(1 for t in my_tasks if t.status == 'To-Do')
@@ -197,42 +271,49 @@ def dashboard():
             'values': [done_count, inpro_count, todo_count],
             'colors': ['#059669', '#4f46e5', '#94a3b8'],
         }
-
         return render_template('member/dashboard.html',
-                               my_tasks=my_tasks,
-                               projects=projects,
-                               peer_progress=peer_progress,
-                               my_chart=my_chart)
+                               my_tasks=my_tasks, projects=projects,
+                               peer_progress=peer_progress, my_chart=my_chart)
 
 
-# ──────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
 # Projects
-# ──────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
 
 @main.route('/projects')
 @login_required
 def projects():
-    if current_user.is_leader:
+    view = _effective_role()
+    if view == 'leader':
         projs = Project.query.filter_by(leader_id=current_user.id).all()
     else:
-        projs = current_user.projects
+        member_projs = list(current_user.projects)
+        led_projs    = Project.query.filter_by(leader_id=current_user.id).all()
+        seen = {p.id for p in member_projs}
+        for p in led_projs:
+            if p.id not in seen:
+                member_projs.append(p)
+        projs = member_projs
     return render_template('projects/list.html', projects=projs)
 
 
 @main.route('/projects/create', methods=['GET', 'POST'])
 @login_required
-@leader_required
 def create_project():
-    members = User.query.filter_by(role='member').all()
+    if _effective_role() != 'leader':
+        abort(403)
+    # All registered non-pending users except self
+    all_users = User.query.filter_by(is_pending=False).filter(User.id != current_user.id).all()
+
     if request.method == 'POST':
         name        = request.form.get('name', '').strip()
         description = request.form.get('description', '').strip()
         deadline_s  = request.form.get('deadline', '').strip()
-        member_ids  = request.form.getlist('members')
+        team_size   = request.form.get('team_size', '').strip()
 
         if not name:
             flash('Project name is required.', 'danger')
-            return render_template('projects/create.html', members=members)
+            return render_template('projects/create.html', all_users=all_users)
 
         deadline = None
         if deadline_s:
@@ -240,46 +321,131 @@ def create_project():
                 deadline = datetime.strptime(deadline_s, '%Y-%m-%d')
             except ValueError:
                 flash('Invalid deadline format.', 'danger')
-                return render_template('projects/create.html', members=members)
+                return render_template('projects/create.html', all_users=all_users)
 
         project = Project(name=name, description=description,
-                          leader_id=current_user.id, deadline=deadline)
+                          leader_id=current_user.id, deadline=deadline,
+                          team_size=int(team_size) if team_size.isdigit() else None)
         db.session.add(project)
         db.session.flush()
 
-        for mid in member_ids:
-            user = User.query.get(int(mid))
-            if user and user.role == 'member':
-                project.members.append(user)
-                notify(user.id, f'You have been added to project: {project.name}',
-                       'info', url_for('main.projects'))
+        # Process member rows submitted via the dynamic form
+        member_index = 0
+        while True:
+            email_key = f'member_email_{member_index}'
+            if email_key not in request.form:
+                break
+            member_email      = request.form.get(email_key, '').strip().lower()
+            member_name       = request.form.get(f'member_name_{member_index}', '').strip()
+            task_title        = request.form.get(f'task_title_{member_index}', '').strip()
+            task_desc         = request.form.get(f'task_desc_{member_index}', '').strip()
+            task_priority     = request.form.get(f'task_priority_{member_index}', 'Medium')
+            task_due_s        = request.form.get(f'task_due_{member_index}', '').strip()
+
+            member_index += 1
+            if not member_email:
+                continue
+
+            # Find or create the user
+            member = User.query.filter_by(email=member_email).first()
+            if not member:
+                # Create pending/invited user
+                member = User(
+                    name=member_name or member_email.split('@')[0].title(),
+                    email=member_email,
+                    password=generate_password_hash('pending-invite-' + member_email),
+                    role='member',
+                    avatar_color=_next_color(),
+                    is_pending=True,
+                )
+                db.session.add(member)
+                db.session.flush()
+
+            if member not in project.members:
+                project.members.append(member)
+
+            # Create the task if title given
+            if task_title:
+                task_due = None
+                if task_due_s:
+                    try:
+                        task_due = datetime.strptime(task_due_s, '%Y-%m-%d')
+                    except ValueError:
+                        pass
+                task = Task(
+                    title=task_title, description=task_desc,
+                    project_id=project.id, assignee_id=member.id,
+                    created_by_id=current_user.id,
+                    priority=task_priority, due_date=task_due,
+                )
+                db.session.add(task)
+                db.session.flush()
+                db.session.add(TaskAudit(
+                    task_id=task.id, actor_id=current_user.id,
+                    action=f'Task created and assigned to {member.name} | Priority: {task_priority}',
+                    new_progress=0, new_status='To-Do',
+                ))
+                if not member.is_pending:
+                    due_str = task_due.strftime('%d %b %Y') if task_due else 'No deadline'
+                    notify(member.id,
+                           f'New task "{task_title}" on project "{name}" | Due: {due_str}',
+                           'task_assigned', url_for('main.task_detail', task_id=task.id))
+
+            # Send email invitation
+            app_url = 'https://teamflow-gu3b.onrender.com'
+            if member.is_pending:
+                _send_email(
+                    member_email,
+                    f'You\'ve been invited to TeamFlow – Project: {name}',
+                    f'Hi {member.name},\n\n'
+                    f'{current_user.name} has added you to the project "{name}" on TeamFlow.\n\n'
+                    f'Your assigned task: {task_title or "(no task yet)"}\n'
+                    f'Due: {task_due_s or "Not set"}\n\n'
+                    f'Sign up at {app_url}/register with this email to start tracking your progress.\n\n'
+                    f'— TeamFlow'
+                )
+            else:
+                _send_email(
+                    member_email,
+                    f'You\'ve been added to project: {name} on TeamFlow',
+                    f'Hi {member.name},\n\n'
+                    f'{current_user.name} added you to the project "{name}".\n\n'
+                    f'Your assigned task: {task_title or "(no task yet)"}\n'
+                    f'Due: {task_due_s or "Not set"}\n\n'
+                    f'Log in at {app_url}/login to view your tasks.\n\n'
+                    f'— TeamFlow'
+                )
 
         db.session.commit()
         flash(f'Project "{name}" created successfully.', 'success')
         return redirect(url_for('main.projects'))
-    return render_template('projects/create.html', members=members)
+    return render_template('projects/create.html', all_users=all_users)
 
 
 @main.route('/projects/<int:project_id>')
 @login_required
 def project_detail(project_id):
     project = Project.query.get_or_404(project_id)
-    if not current_user.is_leader and current_user not in project.members:
+    is_leader_of = (project.leader_id == current_user.id)
+    is_member_of = current_user in project.members
+    if not is_leader_of and not is_member_of:
         abort(403)
     tasks = project.tasks.all()
     tasks.sort(key=lambda t: (t.priority_level, t.due_date or datetime.max))
-    members = User.query.filter_by(role='member').all()
-    return render_template('projects/detail.html', project=project, tasks=tasks, members=members)
+    all_users = User.query.filter_by(is_pending=False).all()
+    return render_template('projects/detail.html', project=project, tasks=tasks,
+                           all_users=all_users, is_leader_of=is_leader_of)
 
 
 @main.route('/projects/<int:project_id>/edit', methods=['GET', 'POST'])
 @login_required
-@leader_required
 def edit_project(project_id):
+    if _effective_role() != 'leader':
+        abort(403)
     project     = Project.query.get_or_404(project_id)
     if project.leader_id != current_user.id:
         abort(403)
-    all_members = User.query.filter_by(role='member').all()
+    all_users = User.query.filter_by(is_pending=False).filter(User.id != current_user.id).all()
     if request.method == 'POST':
         project.name        = request.form.get('name', project.name).strip()
         project.description = request.form.get('description', '').strip()
@@ -293,18 +459,19 @@ def edit_project(project_id):
         project.members = []
         for mid in member_ids:
             user = User.query.get(int(mid))
-            if user and user.role == 'member':
+            if user:
                 project.members.append(user)
         db.session.commit()
         flash('Project updated.', 'success')
         return redirect(url_for('main.project_detail', project_id=project.id))
-    return render_template('projects/edit.html', project=project, all_members=all_members)
+    return render_template('projects/edit.html', project=project, all_members=all_users)
 
 
 @main.route('/projects/<int:project_id>/delete', methods=['POST'])
 @login_required
-@leader_required
 def delete_project(project_id):
+    if _effective_role() != 'leader':
+        abort(403)
     project = Project.query.get_or_404(project_id)
     if project.leader_id != current_user.id:
         abort(403)
@@ -314,14 +481,15 @@ def delete_project(project_id):
     return redirect(url_for('main.projects'))
 
 
-# ──────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
 # Tasks
-# ──────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
 
 @main.route('/tasks')
 @login_required
 def tasks():
-    if current_user.is_leader:
+    view = _effective_role()
+    if view == 'leader':
         all_tasks = (Task.query.join(Project)
                      .filter(Project.leader_id == current_user.id).all())
         all_tasks.sort(key=lambda t: (t.priority_level, t.due_date or datetime.max))
@@ -334,10 +502,11 @@ def tasks():
 
 @main.route('/tasks/create', methods=['GET', 'POST'])
 @login_required
-@leader_required
 def create_task():
+    if _effective_role() != 'leader':
+        abort(403)
     projects = Project.query.filter_by(leader_id=current_user.id).all()
-    members  = User.query.filter_by(role='member').all()
+    all_users = User.query.filter_by(is_pending=False).filter(User.id != current_user.id).all()
     if request.method == 'POST':
         title       = request.form.get('title', '').strip()
         description = request.form.get('description', '').strip()
@@ -348,7 +517,7 @@ def create_task():
 
         if not title or not project_id or not assignee_id:
             flash('Title, project and assignee are required.', 'danger')
-            return render_template('tasks/create.html', projects=projects, members=members)
+            return render_template('tasks/create.html', projects=projects, all_users=all_users)
 
         project  = Project.query.get_or_404(project_id)
         assignee = User.query.get_or_404(assignee_id)
@@ -368,13 +537,11 @@ def create_task():
         db.session.add(task)
         db.session.flush()
 
-        # Seed first audit entry
-        entry = TaskAudit(
+        db.session.add(TaskAudit(
             task_id=task.id, actor_id=current_user.id,
             action=f'Task created and assigned to {assignee.name} | Priority: {priority}',
             new_progress=0, new_status='To-Do',
-        )
-        db.session.add(entry)
+        ))
 
         due_str = due_date.strftime('%d %b %Y') if due_date else 'No deadline'
         notify(assignee_id,
@@ -382,28 +549,34 @@ def create_task():
                'task_assigned', url_for('main.task_detail', task_id=task.id))
 
         db.session.commit()
-        flash(f'Task "{title}" created and assigned to {assignee.name}.', 'success')
+        flash(f'Task "{title}" assigned to {assignee.name}.', 'success')
         return redirect(url_for('main.tasks'))
-    return render_template('tasks/create.html', projects=projects, members=members)
+    return render_template('tasks/create.html', projects=projects, all_users=all_users)
 
 
 @main.route('/tasks/<int:task_id>')
 @login_required
 def task_detail(task_id):
     task = Task.query.get_or_404(task_id)
-    if not current_user.is_leader and task.assignee_id != current_user.id:
+    is_leader_of = (task.project.leader_id == current_user.id)
+    is_assignee  = (task.assignee_id == current_user.id)
+    if not is_leader_of and not is_assignee:
         abort(403)
     audit = task.audit_log.order_by(TaskAudit.created_at.desc()).all()
-    return render_template('tasks/detail.html', task=task, audit=audit)
+    # Fetch all tasks on the same project for team visibility
+    team_tasks = task.project.tasks.all()
+    return render_template('tasks/detail.html', task=task, audit=audit,
+                           team_tasks=team_tasks, is_leader_of=is_leader_of)
 
 
 @main.route('/tasks/<int:task_id>/edit', methods=['GET', 'POST'])
 @login_required
-@leader_required
 def edit_task(task_id):
-    task     = Task.query.get_or_404(task_id)
-    projects = Project.query.filter_by(leader_id=current_user.id).all()
-    members  = User.query.filter_by(role='member').all()
+    if _effective_role() != 'leader':
+        abort(403)
+    task      = Task.query.get_or_404(task_id)
+    projects  = Project.query.filter_by(leader_id=current_user.id).all()
+    all_users = User.query.filter_by(is_pending=False).filter(User.id != current_user.id).all()
     if request.method == 'POST':
         task.title       = request.form.get('title', task.title).strip()
         task.description = request.form.get('description', '').strip()
@@ -418,29 +591,29 @@ def edit_task(task_id):
                 flash('Invalid due date.', 'danger')
 
         if new_assignee_id and new_assignee_id != task.assignee_id:
-            old_assignee = task.assignee.name
+            old_name = task.assignee.name
             task.assignee_id = new_assignee_id
             new_assignee = User.query.get(new_assignee_id)
-            entry = TaskAudit(
+            db.session.add(TaskAudit(
                 task_id=task.id, actor_id=current_user.id,
-                action=f'Task reassigned from {old_assignee} to {new_assignee.name} by {current_user.name}',
-            )
-            db.session.add(entry)
+                action=f'Task reassigned from {old_name} to {new_assignee.name}',
+            ))
             notify(new_assignee_id,
-                   f'Task reassigned to you: "{task.title}" | Priority: {task.priority}',
+                   f'Task reassigned to you: "{task.title}"',
                    'task_assigned', url_for('main.task_detail', task_id=task.id))
 
         task.updated_at = datetime.utcnow()
         db.session.commit()
         flash('Task updated.', 'success')
         return redirect(url_for('main.task_detail', task_id=task.id))
-    return render_template('tasks/edit.html', task=task, projects=projects, members=members)
+    return render_template('tasks/edit.html', task=task, projects=projects, all_users=all_users)
 
 
 @main.route('/tasks/<int:task_id>/delete', methods=['POST'])
 @login_required
-@leader_required
 def delete_task(task_id):
+    if _effective_role() != 'leader':
+        abort(403)
     task = Task.query.get_or_404(task_id)
     db.session.delete(task)
     db.session.commit()
@@ -448,20 +621,35 @@ def delete_task(task_id):
     return redirect(url_for('main.tasks'))
 
 
+@main.route('/tasks/<int:task_id>/start', methods=['POST'])
+@login_required
+def start_task(task_id):
+    task = Task.query.get_or_404(task_id)
+    if task.assignee_id != current_user.id:
+        return jsonify({'error': 'Not your task'}), 403
+    if task.status == 'To-Do':
+        old_status = task.status
+        task.status = 'In Progress'
+        if task.progress == 0:
+            task.progress = 1
+        task.updated_at = datetime.utcnow()
+        db.session.add(TaskAudit(
+            task_id=task.id, actor_id=current_user.id,
+            action=f'{current_user.name} started the task',
+            old_status=old_status, new_status='In Progress',
+            old_progress=0, new_progress=task.progress,
+        ))
+        db.session.commit()
+    return jsonify({'status': task.status, 'progress': task.progress})
+
+
 @main.route('/tasks/<int:task_id>/update_progress', methods=['POST'])
 @login_required
 def update_progress(task_id):
-    """
-    STRICT RULE: only the assigned member may update progress/status.
-    The Team Leader is blocked — view only.
-    """
     task = Task.query.get_or_404(task_id)
-
-    # Leader is NOT allowed to change progress
-    if current_user.is_leader:
+    # Leader in leader mode cannot update progress
+    if _effective_role() == 'leader' and task.project.leader_id == current_user.id:
         return jsonify({'error': 'Only the assigned member can update progress.'}), 403
-
-    # Another member trying to update someone else's task
     if task.assignee_id != current_user.id:
         return jsonify({'error': 'You can only update your own tasks.'}), 403
 
@@ -489,54 +677,60 @@ def update_progress(task_id):
 
     task.updated_at = datetime.utcnow()
 
-    # Write audit log entry
     changes = []
     if task.progress != old_progress:
         changes.append(f'progress from {old_progress}% to {task.progress}%')
     if task.status != old_status:
         changes.append(f'status from "{old_status}" to "{task.status}"')
     if changes:
-        entry = TaskAudit(
-            task_id=task.id,
-            actor_id=current_user.id,
+        db.session.add(TaskAudit(
+            task_id=task.id, actor_id=current_user.id,
             action=f'{current_user.name} updated {" and ".join(changes)}',
-            old_progress=old_progress,
-            new_progress=task.progress,
-            old_status=old_status,
-            new_status=task.status,
-        )
-        db.session.add(entry)
+            old_progress=old_progress, new_progress=task.progress,
+            old_status=old_status, new_status=task.status,
+        ))
 
     db.session.commit()
     return jsonify({'progress': task.progress, 'status': task.status})
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-# Members  (Leader only)
-# ──────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
+# Members  (Leader view only)
+# ─────────────────────────────────────────────────────────────────────────────
 
 @main.route('/members')
 @login_required
-@leader_required
 def members():
-    all_members = User.query.filter_by(role='member').all()
+    if _effective_role() != 'leader':
+        abort(403)
+    # Show all non-pending users who are members of projects led by current user
+    project_ids = [p.id for p in Project.query.filter_by(leader_id=current_user.id).all()]
+    all_members = []
+    seen = set()
+    for pid in project_ids:
+        p = Project.query.get(pid)
+        for m in p.members:
+            if m.id not in seen:
+                seen.add(m.id)
+                all_members.append(m)
     return render_template('leader/members.html', members=all_members)
 
 
 @main.route('/members/add', methods=['GET', 'POST'])
 @login_required
-@leader_required
 def add_member():
+    if _effective_role() != 'leader':
+        abort(403)
     if request.method == 'POST':
         name     = request.form.get('name', '').strip()
         email    = request.form.get('email', '').strip().lower()
         password = request.form.get('password', '')
-        color    = request.form.get('avatar_color', '#4f46e5')
+        color    = request.form.get('avatar_color', _next_color())
 
         if not name or not email or not password:
             flash('All fields are required.', 'danger')
             return render_template('leader/add_member.html')
-        if User.query.filter_by(email=email).first():
+        if User.query.filter_by(email=email, is_pending=False).first():
             flash('A user with that email already exists.', 'danger')
             return render_template('leader/add_member.html')
 
@@ -552,11 +746,10 @@ def add_member():
 
 @main.route('/members/<int:user_id>/remove', methods=['POST'])
 @login_required
-@leader_required
 def remove_member(user_id):
-    user = User.query.get_or_404(user_id)
-    if user.role == 'leader':
+    if _effective_role() != 'leader':
         abort(403)
+    user = User.query.get_or_404(user_id)
     db.session.delete(user)
     db.session.commit()
     flash(f'Member {user.name} removed.', 'info')
@@ -565,62 +758,65 @@ def remove_member(user_id):
 
 @main.route('/members/<int:user_id>/detail')
 @login_required
-@leader_required
 def member_detail(user_id):
-    member = User.query.get_or_404(user_id)
-    if member.role == 'leader':
+    if _effective_role() != 'leader':
         abort(403)
+    member = User.query.get_or_404(user_id)
     tasks = member.tasks_assigned.order_by(Task.created_at.desc()).all()
     return render_template('leader/member_detail.html', member=member, tasks=tasks)
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-# CSV Export  (Leader only)
-# ──────────────────────────────────────────────────────────────────────────────
+@main.route('/api/users/search')
+@login_required
+def api_users_search():
+    q = request.args.get('q', '').strip().lower()
+    if len(q) < 2:
+        return jsonify([])
+    users = User.query.filter(
+        User.is_pending == False,
+        User.id != current_user.id,
+        or_(User.email.ilike(f'%{q}%'), User.name.ilike(f'%{q}%'))
+    ).limit(10).all()
+    return jsonify([{'id': u.id, 'name': u.name, 'email': u.email,
+                     'avatar_color': u.avatar_color, 'initials': u.initials} for u in users])
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# CSV Export  (Leader view)
+# ─────────────────────────────────────────────────────────────────────────────
 
 @main.route('/export/csv')
 @login_required
-@leader_required
 def export_csv():
+    if _effective_role() != 'leader':
+        abort(403)
     output = io.StringIO()
     writer = csv.writer(output)
-
-    # Header
     writer.writerow([
         'Project', 'Project Deadline', 'Project Progress %',
         'Task', 'Assigned To', 'Priority', 'Status',
         'Task Progress %', 'Due Date', 'Overdue', 'Created At',
     ])
-
-    projects = Project.query.filter_by(leader_id=current_user.id).all()
-    for p in projects:
+    for p in Project.query.filter_by(leader_id=current_user.id).all():
         for t in p.tasks.all():
             writer.writerow([
                 p.name,
                 p.deadline.strftime('%d %b %Y') if p.deadline else '',
-                p.progress,
-                t.title,
-                t.assignee.name,
-                t.priority,
-                t.status,
+                p.progress, t.title, t.assignee.name, t.priority, t.status,
                 t.progress,
                 t.due_date.strftime('%d %b %Y') if t.due_date else '',
                 'Yes' if t.is_overdue else 'No',
                 t.created_at.strftime('%d %b %Y %H:%M'),
             ])
-
     output.seek(0)
-    filename = f'teamflow_report_{datetime.utcnow().strftime("%Y%m%d_%H%M")}.csv'
-    return Response(
-        output.getvalue(),
-        mimetype='text/csv',
-        headers={'Content-Disposition': f'attachment; filename={filename}'}
-    )
+    filename = f'teamflow_{datetime.utcnow().strftime("%Y%m%d_%H%M")}.csv'
+    return Response(output.getvalue(), mimetype='text/csv',
+                    headers={'Content-Disposition': f'attachment; filename={filename}'})
 
 
-# ──────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
 # Notifications
-# ──────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
 
 @main.route('/notifications')
 @login_required
@@ -645,35 +841,68 @@ def unread_count():
     return jsonify({'count': count})
 
 
-# ──────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
 # Messaging
-# ──────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _get_conversations(user):
+    """Return list of users who have exchanged private messages with user."""
+    sent_to   = db.session.query(Message.receiver_id).filter(
+        Message.sender_id == user.id, Message.channel == 'private',
+        Message.receiver_id != None).distinct()
+    rcvd_from = db.session.query(Message.sender_id).filter(
+        Message.receiver_id == user.id, Message.channel == 'private').distinct()
+    ids = set([r[0] for r in sent_to] + [r[0] for r in rcvd_from])
+    return User.query.filter(User.id.in_(ids)).all()
+
 
 @main.route('/messages')
 @login_required
 def messages():
-    if current_user.is_leader:
-        mems = User.query.filter_by(role='member').all()
+    conversations = _get_conversations(current_user)
+    # Unread counts per conversation
+    unread_map = {}
+    for c in conversations:
+        cnt = Message.query.filter_by(
+            sender_id=c.id, receiver_id=current_user.id,
+            channel='private', is_read=False).count()
+        unread_map[c.id] = cnt
+
+    if _effective_role() == 'leader':
         broadcasts = (Message.query.filter_by(channel='broadcast')
                       .order_by(Message.created_at.desc()).limit(20).all())
+        # All users across projects
+        project_ids = [p.id for p in Project.query.filter_by(leader_id=current_user.id).all()]
+        team_users = set()
+        for pid in project_ids:
+            p = Project.query.get(pid)
+            for m in p.members:
+                team_users.add(m)
         return render_template('messages/leader_inbox.html',
-                               members=mems, broadcasts=broadcasts)
+                               conversations=conversations, unread_map=unread_map,
+                               broadcasts=broadcasts, team_users=list(team_users))
     else:
-        leader = User.query.filter_by(role='leader').first()
-        return render_template('messages/member_inbox.html', leader=leader)
+        # For member: show leaders + teammates
+        reachable = set()
+        for p in list(current_user.projects) + Project.query.filter_by(leader_id=current_user.id).all():
+            reachable.add(p.leader)
+            for m in p.members:
+                if m.id != current_user.id:
+                    reachable.add(m)
+        reachable.discard(current_user)
+        return render_template('messages/member_inbox.html',
+                               conversations=conversations, unread_map=unread_map,
+                               reachable=list(reachable))
 
 
 @main.route('/messages/thread/<int:other_id>')
 @login_required
 def message_thread(other_id):
     other = User.query.get_or_404(other_id)
-    if not current_user.is_leader:
-        if other.role == 'member' and other.id != current_user.id:
-            return redirect(url_for('main.team_channel', other_id=other_id))
-    else:
-        if other.role == 'leader':
-            abort(403)
+    if other.id == current_user.id:
+        abort(400)
 
+    # Mark incoming as read
     Message.query.filter(
         Message.channel == 'private',
         Message.receiver_id == current_user.id,
@@ -691,27 +920,17 @@ def message_thread(other_id):
                 )
             )
             .order_by(Message.created_at.asc()).all())
-    return render_template('messages/thread.html', other=other, messages=msgs)
 
+    conversations = _get_conversations(current_user)
+    unread_map = {}
+    for c in conversations:
+        cnt = Message.query.filter_by(
+            sender_id=c.id, receiver_id=current_user.id,
+            channel='private', is_read=False).count()
+        unread_map[c.id] = cnt
 
-@main.route('/messages/team/<int:other_id>')
-@login_required
-def team_channel(other_id):
-    if current_user.is_leader:
-        abort(403)
-    other = User.query.get_or_404(other_id)
-    if other.role != 'member':
-        abort(403)
-    msgs = (Message.query
-            .filter(
-                Message.channel == 'team',
-                or_(
-                    and_(Message.sender_id == current_user.id, Message.receiver_id == other_id),
-                    and_(Message.sender_id == other_id, Message.receiver_id == current_user.id),
-                )
-            )
-            .order_by(Message.created_at.asc()).all())
-    return render_template('messages/team_channel.html', other=other, messages=msgs)
+    return render_template('messages/thread.html', other=other, messages=msgs,
+                           conversations=conversations, unread_map=unread_map)
 
 
 @main.route('/messages/send', methods=['POST'])
@@ -726,14 +945,21 @@ def send_message():
         return jsonify({'error': 'Empty message'}), 400
 
     if channel == 'broadcast':
-        if not current_user.is_leader:
+        if _effective_role() != 'leader':
             return jsonify({'error': 'Forbidden'}), 403
         msg = Message(sender_id=current_user.id, receiver_id=None,
                       content=content, channel='broadcast')
         db.session.add(msg)
-        for m in User.query.filter_by(role='member').all():
-            notify(m.id, f'Broadcast from Team Leader: {content[:80]}',
-                   'message', url_for('main.messages'))
+        # Notify all project members
+        project_ids = [p.id for p in Project.query.filter_by(leader_id=current_user.id).all()]
+        notified = set()
+        for pid in project_ids:
+            p = Project.query.get(pid)
+            for m in p.members:
+                if m.id not in notified:
+                    notified.add(m.id)
+                    notify(m.id, f'Broadcast from {current_user.name}: {content[:80]}',
+                           'message', url_for('main.messages'))
         db.session.commit()
         return jsonify({'status': 'sent', 'id': msg.id})
 
@@ -741,8 +967,6 @@ def send_message():
         if not receiver_id:
             return jsonify({'error': 'receiver_id required'}), 400
         receiver = User.query.get_or_404(int(receiver_id))
-        if not current_user.is_leader and receiver.role != 'leader':
-            return jsonify({'error': 'Forbidden'}), 403
         msg = Message(sender_id=current_user.id, receiver_id=receiver.id,
                       content=content, channel='private')
         db.session.add(msg)
@@ -753,55 +977,20 @@ def send_message():
                         'sender': current_user.name,
                         'created_at': msg.created_at.strftime('%H:%M')})
 
-    if channel == 'team':
-        if current_user.is_leader:
-            return jsonify({'error': 'Forbidden'}), 403
-        if not receiver_id:
-            return jsonify({'error': 'receiver_id required'}), 400
-        receiver = User.query.get_or_404(int(receiver_id))
-        if receiver.role != 'member':
-            return jsonify({'error': 'Forbidden'}), 403
-        msg = Message(sender_id=current_user.id, receiver_id=receiver.id,
-                      content=content, channel='team')
-        db.session.add(msg)
-        db.session.commit()
-        return jsonify({'status': 'sent', 'id': msg.id,
-                        'sender': current_user.name,
-                        'created_at': msg.created_at.strftime('%H:%M')})
-
     return jsonify({'error': 'Invalid channel'}), 400
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-# Legacy chart API endpoints (kept for backward compat, not used by templates)
-# ──────────────────────────────────────────────────────────────────────────────
-
-@main.route('/api/chart/projects')
+@main.route('/messages/unread_count')
 @login_required
-@leader_required
-def api_chart_projects():
-    projs = Project.query.filter_by(leader_id=current_user.id).all()
-    return jsonify({'labels': [p.name for p in projs],
-                    'progress': [p.progress for p in projs]})
+def messages_unread_count():
+    count = Message.query.filter_by(
+        receiver_id=current_user.id, is_read=False, channel='private').count()
+    return jsonify({'count': count})
 
 
-@main.route('/api/chart/member_progress')
-@login_required
-@leader_required
-def api_chart_member_progress():
-    mems = User.query.filter_by(role='member').all()
-    labels, values = [], []
-    for m in mems:
-        tasks = m.tasks_assigned.all()
-        avg = int(sum(t.progress for t in tasks) / len(tasks)) if tasks else 0
-        labels.append(m.name)
-        values.append(avg)
-    return jsonify({'labels': labels, 'values': values})
-
-
-# ──────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
 # Error handlers
-# ──────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
 
 @main.app_errorhandler(403)
 def forbidden(e):

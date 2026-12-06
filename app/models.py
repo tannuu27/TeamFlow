@@ -87,9 +87,9 @@ class Task(db.Model):
     project_id    = db.Column(db.Integer, db.ForeignKey('project.id'), nullable=False)
     assignee_id   = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     created_by_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    priority      = db.Column(db.String(20), default='Medium')
-    status        = db.Column(db.String(20), default='To-Do')
-    progress      = db.Column(db.Integer, default=0)
+    priority      = db.Column(db.String(20), default='Medium')   # 'Urgent','High','Medium','Low'
+    status        = db.Column(db.String(20), default='To-Do')    # 'To-Do','In Progress','Done'
+    progress      = db.Column(db.Integer, default=0)             # 0–100
     due_date      = db.Column(db.DateTime, nullable=True)
     created_at    = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at    = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -123,10 +123,11 @@ class Task(db.Model):
 
 
 class TaskAudit(db.Model):
+    """Immutable timestamped log of every progress/status change on a task."""
     id          = db.Column(db.Integer, primary_key=True)
     task_id     = db.Column(db.Integer, db.ForeignKey('task.id'), nullable=False)
     actor_id    = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    action      = db.Column(db.String(300), nullable=False)
+    action      = db.Column(db.String(300), nullable=False)   # human-readable description
     old_progress= db.Column(db.Integer, nullable=True)
     new_progress= db.Column(db.Integer, nullable=True)
     old_status  = db.Column(db.String(30), nullable=True)
@@ -160,7 +161,7 @@ class Message(db.Model):
     sender_id   = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     receiver_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
     content     = db.Column(db.Text, nullable=False)
-    channel     = db.Column(db.String(30), default='private')
+    channel     = db.Column(db.String(30), default='private')  # 'private','broadcast','team'
     is_read     = db.Column(db.Boolean, default=False)
     created_at  = db.Column(db.DateTime, default=datetime.utcnow)
 

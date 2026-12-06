@@ -21,7 +21,7 @@ def create_app():
     )
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
-    # Flask-Mail
+    # Flask-Mail — reads from env vars; graceful if not set
     app.config['MAIL_SERVER']   = os.environ.get('MAIL_SERVER', 'smtp.gmail.com')
     app.config['MAIL_PORT']     = int(os.environ.get('MAIL_PORT', 587))
     app.config['MAIL_USE_TLS']  = True
