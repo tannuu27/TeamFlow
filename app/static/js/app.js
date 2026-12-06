@@ -1,10 +1,11 @@
-/* ═════════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════════════════════
    TeamFlow – Main JavaScript
+   Theme · badges · animated counters · progress reveals
    ═══════════════════════════════════════════════════════════════ */
 
 document.addEventListener('DOMContentLoaded', function () {
 
-  // ── Theme Toggle ──────────────────────────────────────────────
+  // ── Theme Toggle ──────────────────────────────
   const themeToggle = document.getElementById('themeToggle');
   const themeIcon   = document.getElementById('themeIcon');
   const html        = document.documentElement;
@@ -22,7 +23,7 @@ document.addEventListener('DOMContentLoaded', function () {
     applyTheme(html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
   });
 
-  // ── Sidebar mobile toggle ─────────────────────────────────────
+  // ── Sidebar mobile toggle ─────────────────────
   const sidebar  = document.getElementById('sidebar');
   const overlay  = document.getElementById('sidebarOverlay');
   const openBtn  = document.getElementById('sidebarOpen');
@@ -35,7 +36,7 @@ document.addEventListener('DOMContentLoaded', function () {
   closeBtn && closeBtn.addEventListener('click', closeSidebar);
   overlay  && overlay.addEventListener('click', closeSidebar);
 
-  // ── Notification Bell ─────────────────────────────────────────
+  // ── Notification Bell ─────────────────────────
   const notifBadge = document.getElementById('notifBadge');
   const markAllBtn = document.getElementById('markAllRead');
 
@@ -77,7 +78,7 @@ document.addEventListener('DOMContentLoaded', function () {
       });
   });
 
-  // ── Message Badge ─────────────────────────────────────────────
+  // ── Message Badge ─────────────────────────────
   const msgBadge = document.getElementById('msgBadge');
 
   function fetchUnreadMessages() {
@@ -98,14 +99,75 @@ document.addEventListener('DOMContentLoaded', function () {
   fetchUnreadMessages();
   setInterval(fetchUnreadMessages, 20000);
 
-  // ── Auto-dismiss flash alerts ─────────────────────────────────
+  // ── Animated stat counters ────────────────────
+  function animateCounters() {
+    document.querySelectorAll('.stat-value').forEach(el => {
+      const target = parseInt(el.textContent.replace(/\D/g, ''), 10);
+      if (isNaN(target) || el.dataset.counted) return;
+      el.dataset.counted = '1';
+      const duration = 900;
+      const start    = performance.now();
+      function tick(now) {
+        const t = Math.min((now - start) / duration, 1);
+        const eased = 1 - Math.pow(1 - t, 3);
+        el.textContent = Math.round(target * eased).toLocaleString();
+        if (t < 1) requestAnimationFrame(tick);
+        else el.textContent = target.toLocaleString();
+      }
+      requestAnimationFrame(tick);
+    });
+  }
+  animateCounters();
+
+  // ── Animated progress bar fills (width transition + shimmer) ──
+  function animateProgressBars() {
+    document.querySelectorAll('.progress-bar').forEach(bar => {
+      const target = bar.style.width;
+      if (!target || target === '0%') return;
+      bar.style.width = '0%';
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => { bar.style.width = target; });
+      });
+    });
+  }
+  animateProgressBars();
+
+  // ── Scroll reveal (fadeSlideUp for below-the-fold sections) ──
+  const revealables = document.querySelectorAll(
+    '.section-card, .project-mini, .audit-entry, .broadcast-item, .notif-item'
+  );
+  if ('IntersectionObserver' in window && revealables.length) {
+    revealables.forEach(el => {
+      if (el.getBoundingClientRect().top > window.innerHeight) {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(22px)';
+        el.style.transition = 'opacity .55s cubic-bezier(.22,1,.36,1), transform .55s cubic-bezier(.22,1,.36,1)';
+      }
+    });
+    const io = new IntersectionObserver(entries => {
+      entries.forEach((entry, i) => {
+        if (entry.isIntersecting) {
+          setTimeout(() => {
+            entry.target.style.opacity = '1';
+            entry.target.style.transform = 'translateY(0)';
+          }, i * 70);
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: .12 });
+    revealables.forEach(el => {
+      if (el.style.opacity === '0') io.observe(el);
+    });
+  }
+
+  // ── Auto-dismiss flash alerts ─────────────────
   setTimeout(() => {
     document.querySelectorAll('.alert.show').forEach(el => {
       try { bootstrap.Alert.getOrCreateInstance(el).close(); } catch(e) {}
     });
   }, 5000);
 
-  // ── Bootstrap Tooltips ────────────────────────────────────────
+  // ── Bootstrap Tooltips ────────────────────────
   document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(el => {
     new bootstrap.Tooltip(el);
   });
