@@ -1,43 +1,180 @@
 {% extends 'base.html' %}
 {% block title %}Create Project – TeamFlow{% endblock %}
 {% block page_title %}Create Project{% endblock %}
+
+{% block head %}
+<style>
+.member-row { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; position: relative; }
+.member-row .remove-row { position: absolute; top: 10px; right: 12px; background: none; border: none; color: var(--danger); cursor: pointer; font-size: 16px; }
+.suggest-box { position: absolute; z-index: 200; background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius-sm); width: 100%; max-height: 200px; overflow-y: auto; box-shadow: var(--shadow); }
+.suggest-item { padding: 8px 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.suggest-item:hover { background: var(--primary-soft); }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="form-page">
-  <div class="form-card">
-    <h2 class="form-card-title"><i class="bi bi-folder-plus me-2"></i>New Project</h2>
-    <form method="POST" novalidate>
-      <div class="form-group">
-        <label class="form-label">Project Name <span class="text-danger">*</span></label>
-        <input type="text" name="name" class="form-control" placeholder="e.g. Website Redesign" required/>
+  <div class="form-card" style="max-width:760px">
+    <h2 class="form-card-title"><i class="bi bi-folder-plus me-2 text-primary"></i>New Project</h2>
+    <form method="POST" novalidate id="projectForm">
+
+      <!-- Project basics -->
+      <div class="two-col-row">
+        <div class="form-group">
+          <label class="form-label">Project Name <span class="text-danger">*</span></label>
+          <input type="text" name="name" class="form-control" placeholder="e.g. Website Redesign" required/>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Required Team Size</label>
+          <input type="number" name="team_size" class="form-control" placeholder="e.g. 4" min="1" max="50"/>
+        </div>
       </div>
       <div class="form-group">
         <label class="form-label">Description</label>
         <textarea name="description" class="form-control" rows="3" placeholder="What is this project about?"></textarea>
       </div>
       <div class="form-group">
-        <label class="form-label">Deadline</label>
+        <label class="form-label">Project Deadline</label>
         <input type="date" name="deadline" class="form-control"/>
       </div>
-      <div class="form-group">
-        <label class="form-label">Assign Members</label>
-        <div class="checkbox-group">
-          {% for m in members %}
-          <label class="checkbox-item">
-            <input type="checkbox" name="members" value="{{ m.id }}"/>
-            <div class="avatar-xs" style="background:{{ m.avatar_color }}">{{ m.initials }}</div>
-            <span>{{ m.name }} <small class="text-muted">({{ m.email }})</small></span>
-          </label>
-          {% endfor %}
-        </div>
-        {% if not members %}
-          <p class="text-muted small">No team members yet. <a href="{{ url_for('main.add_member') }}">Add a member</a> first.</p>
-        {% endif %}
+
+      <!-- Team Members & Task Assignment -->
+      <div class="form-group mt-2">
+        <label class="form-label fw-bold">
+          <i class="bi bi-people-fill me-1 text-primary"></i>Team Members &amp; Task Assignments
+        </label>
+        <p class="text-muted small mb-3">Search for existing users or enter a new email to invite them. Assign each member their task right here.</p>
+
+        <div id="memberRows"></div>
+
+        <button type="button" class="btn btn-outline-primary btn-sm mt-1" id="addMemberBtn">
+          <i class="bi bi-person-plus me-1"></i>Add Team Member
+        </button>
       </div>
-      <div class="form-actions">
+
+      <div class="form-actions mt-4">
         <a href="{{ url_for('main.projects') }}" class="btn btn-outline-secondary">Cancel</a>
         <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Create Project</button>
       </div>
     </form>
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const allUsers = {{ all_users | tojson(default=lambda u: {'id': u.id, 'name': u.name, 'email': u.email, 'avatar_color': u.avatar_color, 'initials': u.initials}) }};
+// Build quick lookup
+const userList = allUsers.map ? allUsers : [];
+
+let rowCount = 0;
+
+function addMemberRow() {
+  const idx = rowCount++;
+  const row = document.createElement('div');
+  row.className = 'member-row';
+  row.id = `mrow-${idx}`;
+  row.innerHTML = `
+    <button type="button" class="remove-row" onclick="removeRow(${idx})"><i class="bi bi-x-lg"></i></button>
+    <div class="fw-semibold mb-2 text-primary" style="font-size:13px">Member ${idx + 1}</div>
+
+    <div class="two-col-row" style="position:relative">
+      <div class="form-group" style="position:relative">
+        <label class="form-label">Email / Search User</label>
+        <input type="text" class="form-control member-search" placeholder="Search name or email..."
+               id="search_${idx}" autocomplete="off"
+               oninput="onSearch(${idx})" onblur="hideSuggest(${idx})"/>
+        <div class="suggest-box" id="suggest_${idx}" style="display:none"></div>
+        <input type="hidden" name="member_email_${idx}" id="email_${idx}"/>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Full Name</label>
+        <input type="text" name="member_name_${idx}" id="name_${idx}" class="form-control" placeholder="Name (auto-filled if found)"/>
+      </div>
+    </div>
+
+    <hr style="border-color:var(--border);margin:8px 0"/>
+    <div class="fw-semibold mb-2" style="font-size:12px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px">Assign Task</div>
+
+    <div class="form-group">
+      <label class="form-label">Task Title</label>
+      <input type="text" name="task_title_${idx}" class="form-control" placeholder="e.g. Design Homepage Mockup"/>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Task Description</label>
+      <textarea name="task_desc_${idx}" class="form-control" rows="2" placeholder="Describe the task..."></textarea>
+    </div>
+    <div class="two-col-row">
+      <div class="form-group">
+        <label class="form-label">Priority</label>
+        <select name="task_priority_${idx}" class="form-select">
+          <option value="Low">Low</option>
+          <option value="Medium" selected>Medium</option>
+          <option value="High">High</option>
+          <option value="Urgent">Urgent</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Due Date</label>
+        <input type="date" name="task_due_${idx}" class="form-control"/>
+      </div>
+    </div>
+  `;
+  document.getElementById('memberRows').appendChild(row);
+}
+
+function removeRow(idx) {
+  const row = document.getElementById(`mrow-${idx}`);
+  if (row) row.remove();
+}
+
+function onSearch(idx) {
+  const q = document.getElementById(`search_${idx}`).value.trim().toLowerCase();
+  document.getElementById(`email_${idx}`).value = q; // allow free-typing an email
+  if (q.length < 2) { hideSuggest(idx); return; }
+  const matches = userList.filter(u =>
+    u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)
+  ).slice(0, 8);
+  showSuggest(idx, matches, q);
+}
+
+function showSuggest(idx, matches, q) {
+  const box = document.getElementById(`suggest_${idx}`);
+  if (!matches.length) { box.style.display = 'none'; return; }
+  box.innerHTML = matches.map(u => `
+    <div class="suggest-item" onmousedown="selectUser(${idx},'${u.email}','${u.name.replace(/'/g,"\\'")}','${u.avatar_color}')">
+      <div style="width:28px;height:28px;border-radius:50%;background:${u.avatar_color};display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700;flex-shrink:0">${u.initials}</div>
+      <div><div style="font-weight:600">${u.name}</div><div style="font-size:11px;color:var(--text-muted)">${u.email}</div></div>
+    </div>
+  `).join('');
+  box.style.display = 'block';
+}
+
+function selectUser(idx, email, name, color) {
+  document.getElementById(`search_${idx}`).value = `${name} <${email}>`;
+  document.getElementById(`email_${idx}`).value  = email;
+  document.getElementById(`name_${idx}`).value   = name;
+  hideSuggest(idx);
+}
+
+function hideSuggest(idx) {
+  setTimeout(() => {
+    const box = document.getElementById(`suggest_${idx}`);
+    if (box) box.style.display = 'none';
+  }, 150);
+}
+
+document.getElementById('addMemberBtn').addEventListener('click', addMemberRow);
+
+// Validate: sync search input to email hidden on submit
+document.getElementById('projectForm').addEventListener('submit', function() {
+  document.querySelectorAll('[id^="search_"]').forEach(inp => {
+    const idx = inp.id.replace('search_', '');
+    const hiddenEmail = document.getElementById(`email_${idx}`);
+    if (!hiddenEmail.value && inp.value.includes('@')) {
+      hiddenEmail.value = inp.value.trim();
+    }
+  });
+});
+</script>
 {% endblock %}

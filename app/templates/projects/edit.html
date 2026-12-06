@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}Edit Project – TeamFlow{% endblock %}
 {% block page_title %}Edit Project{% endblock %}
+
 {% block content %}
 <div class="form-page">
   <div class="form-card">
@@ -27,7 +28,7 @@
             <input type="checkbox" name="members" value="{{ m.id }}"
                    {% if m in project.members %}checked{% endif %}/>
             <div class="avatar-xs" style="background:{{ m.avatar_color }}">{{ m.initials }}</div>
-            <span>{{ m.name }}</span>
+            <span>{{ m.name }} <small class="text-muted">({{ m.email }})</small></span>
           </label>
           {% endfor %}
         </div>

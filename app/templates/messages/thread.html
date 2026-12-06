@@ -1,65 +1,118 @@
 {% extends 'base.html' %}
 {% block title %}Chat with {{ other.name }} – TeamFlow{% endblock %}
 {% block page_title %}Messages{% endblock %}
+
 {% block content %}
 <div class="messages-layout">
+
+  <!-- Left: conversation list -->
   <div class="msg-sidebar">
-    <div class="msg-sidebar-header">{% if current_user.is_leader %}Private Conversations{% else %}Conversations{% endif %}</div>
+    <div class="msg-sidebar-header">Conversations</div>
+    {% for c in conversations %}
+    {% set unread = unread_map.get(c.id, 0) %}
+    <a href="{{ url_for('main.message_thread', other_id=c.id) }}"
+       class="msg-contact {% if c.id == other.id %}active{% endif %}">
+      <div class="avatar-sm" style="background:{{ c.avatar_color }}">{{ c.initials }}</div>
+      <div class="msg-contact-info" style="flex:1;min-width:0">
+        <div class="msg-contact-name">{{ c.name }}</div>
+        <div class="text-muted small">{{ 'Leader' if c.role == 'leader' else 'Member' }}</div>
+      </div>
+      {% if unread > 0 %}
+      <span class="notif-badge" style="position:static;display:flex;min-width:18px">{{ unread }}</span>
+      {% endif %}
+    </a>
+    {% endfor %}
+    {% if other.id not in conversations|map(attribute='id')|list %}
     <a href="{{ url_for('main.message_thread', other_id=other.id) }}" class="msg-contact active">
       <div class="avatar-sm" style="background:{{ other.avatar_color }}">{{ other.initials }}</div>
-      <div class="msg-contact-info"><div class="msg-contact-name">{{ other.name }}</div><div class="text-muted small">{{ other.email }}</div></div>
+      <div class="msg-contact-info">
+        <div class="msg-contact-name">{{ other.name }}</div>
+        <div class="text-muted small">{{ 'Leader' if other.role == 'leader' else 'Member' }}</div>
+      </div>
     </a>
-    <a href="{{ url_for('main.messages') }}" class="msg-contact mt-2">
-      <div class="avatar-sm" style="background:#6c757d"><i class="bi bi-arrow-left" style="font-size:0.8rem"></i></div>
-      <div class="msg-contact-info"><div class="msg-contact-name">{{ 'All Conversations' if current_user.is_leader else 'Back' }}</div></div>
+    {% endif %}
+    <a href="{{ url_for('main.messages') }}" class="msg-contact mt-2" style="opacity:.7">
+      <div class="avatar-sm" style="background:#6c757d"><i class="bi bi-arrow-left" style="font-size:.8rem"></i></div>
+      <div class="msg-contact-info"><div class="msg-contact-name">All Messages</div></div>
     </a>
   </div>
+
+  <!-- Chat area -->
   <div class="msg-main chat-active">
     <div class="chat-header">
       <div class="avatar-sm" style="background:{{ other.avatar_color }}">{{ other.initials }}</div>
       <div>
         <div class="fw-semibold">{{ other.name }}</div>
-        <div class="text-muted small">{% if other.is_leader %}Team Leader{% else %}Team Member{% endif %} &nbsp;·&nbsp;<span class="text-success small">Private</span><i class="bi bi-lock-fill text-success ms-1"></i></div>
+        <div class="text-muted small">
+          {{ 'Team Leader' if other.role == 'leader' else 'Team Member' }}
+          &nbsp;·&nbsp;<span class="text-success small">Private</span>
+        </div>
       </div>
     </div>
+
     <div class="chat-messages" id="chatMessages">
-      {% for msg in messages %}
-      <div class="chat-bubble {% if msg.sender_id == current_user.id %}bubble-me{% else %}bubble-other{% endif %}">
-        <div class="bubble-content">{{ msg.content }}</div>
-        <div class="bubble-time">{{ msg.created_at.strftime('%H:%M · %d %b') }}</div>
-      </div>
-      {% endfor %}
-      {% if not messages %}<div class="text-center text-muted py-5">No messages yet. Say hello!</div>{% endif %}
+      {% if messages %}
+        {% for msg in messages %}
+        <div class="chat-bubble {% if msg.sender_id == current_user.id %}bubble-me{% else %}bubble-other{% endif %}">
+          <div class="bubble-content">{{ msg.content }}</div>
+          <div class="bubble-time">{{ msg.created_at.strftime('%H:%M · %d %b') }}</div>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="text-center text-muted py-5" id="emptyChat">
+          <i class="bi bi-chat-dots" style="font-size:2rem;opacity:.3"></i>
+          <p class="mt-2">No messages yet. Say hello!</p>
+        </div>
+      {% endif %}
     </div>
+
     <div class="chat-input-area">
-      <textarea id="chatInput" class="chat-input" rows="2" placeholder="Type a private message to {{ other.name }}..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMsg();}"></textarea>
-      <button class="btn btn-primary chat-send-btn" onclick="sendMsg()"><i class="bi bi-send-fill"></i></button>
+      <textarea id="chatInput" class="chat-input" rows="2"
+                placeholder="Type a message to {{ other.name }}..."
+                onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMsg();}"></textarea>
+      <button class="btn btn-primary chat-send-btn" onclick="sendMsg()">
+        <i class="bi bi-send-fill"></i>
+      </button>
     </div>
   </div>
+
 </div>
 {% endblock %}
+
 {% block scripts %}
 <script>
 const otherId = {{ other.id }};
 const chatMessages = document.getElementById('chatMessages');
 chatMessages.scrollTop = chatMessages.scrollHeight;
+
 function sendMsg() {
-  const input = document.getElementById('chatInput');
+  const input   = document.getElementById('chatInput');
   const content = input.value.trim();
   if (!content) return;
-  fetch('/messages/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content, receiver_id: otherId, channel: 'private' }) })
-  .then(r => r.json()).then(data => {
+
+  fetch('/messages/send', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content, receiver_id: otherId, channel: 'private' })
+  })
+  .then(r => r.json())
+  .then(data => {
     if (data.status === 'sent') {
+      const empty = document.getElementById('emptyChat');
+      if (empty) empty.remove();
       const div = document.createElement('div');
       div.className = 'chat-bubble bubble-me';
-      div.innerHTML = `<div class="bubble-content">${escapeHtml(content)}</div><div class="bubble-time">${data.created_at} · Just now</div>`;
+      div.innerHTML = `<div class="bubble-content">${escHtml(content)}</div>
+                       <div class="bubble-time">${data.created_at} · Just now</div>`;
       chatMessages.appendChild(div);
       chatMessages.scrollTop = chatMessages.scrollHeight;
       input.value = '';
     } else { alert(data.error || 'Failed to send.'); }
   });
 }
-function escapeHtml(text) { return text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function escHtml(t) {
+  return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
+}
 </script>
 {% endblock %}
