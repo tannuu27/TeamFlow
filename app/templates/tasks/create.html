@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% block title %}Create Task – TeamFlow{% endblock %}
+{% block page_title %}Create Task{% endblock %}
+{% block content %}
+<div class="form-page">
+  <div class="form-card">
+    <h2 class="form-card-title"><i class="bi bi-plus-square me-2"></i>New Task</h2>
+    <form method="POST" novalidate>
+      <div class="form-group">
+        <label class="form-label">Task Title <span class="text-danger">*</span></label>
+        <input type="text" name="title" class="form-control" placeholder="e.g. Design Homepage Mockup" required/>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Description</label>
+        <textarea name="description" class="form-control" rows="3" placeholder="Describe what needs to be done..."></textarea>
+      </div>
+      <div class="row g-3">
+        <div class="col-md-6">
+          <div class="form-group">
+            <label class="form-label">Project <span class="text-danger">*</span></label>
+            <select name="project_id" class="form-select" required>
+              <option value="">— Select Project —</option>
+              {% for p in projects %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="form-group">
+            <label class="form-label">Assign To <span class="text-danger">*</span></label>
+            <select name="assignee_id" class="form-select" required>
+              <option value="">— Select Member —</option>
+              {% for m in members %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="form-group">
+            <label class="form-label">Priority</label>
+            <select name="priority" class="form-select">
+              <option value="Urgent">🔴 Urgent</option>
+              <option value="High">🟠 High</option>
+              <option value="Medium" selected>🟡 Medium</option>
+              <option value="Low">🟢 Low</option>
+            </select>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="form-group">
+            <label class="form-label">Due Date</label>
+            <input type="date" name="due_date" class="form-control"/>
+          </div>
+        </div>
+      </div>
+      <div class="form-actions mt-3">
+        <a href="{{ url_for('main.tasks') }}" class="btn btn-outline-secondary">Cancel</a>
+        <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Create Task</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

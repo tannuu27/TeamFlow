@@ -1,0 +1,64 @@
+{% extends 'base.html' %}
+{% block title %}Edit Task – TeamFlow{% endblock %}
+{% block page_title %}Edit Task{% endblock %}
+{% block content %}
+<div class="form-page">
+  <div class="form-card">
+    <h2 class="form-card-title"><i class="bi bi-pencil-square me-2"></i>Edit Task</h2>
+    <form method="POST" novalidate>
+      <div class="form-group">
+        <label class="form-label">Task Title <span class="text-danger">*</span></label>
+        <input type="text" name="title" class="form-control" value="{{ task.title }}" required/>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Description</label>
+        <textarea name="description" class="form-control" rows="3">{{ task.description }}</textarea>
+      </div>
+      <div class="row g-3">
+        <div class="col-md-6">
+          <div class="form-group">
+            <label class="form-label">Assign To</label>
+            <select name="assignee_id" class="form-select">
+              {% for m in members %}
+                <option value="{{ m.id }}" {% if m.id == task.assignee_id %}selected{% endif %}>{{ m.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="form-group">
+            <label class="form-label">Priority</label>
+            <select name="priority" class="form-select">
+              {% for p in ['Urgent','High','Medium','Low'] %}
+                <option value="{{ p }}" {% if p == task.priority %}selected{% endif %}>{{ p }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="form-group">
+            <label class="form-label">Due Date</label>
+            <input type="date" name="due_date" class="form-control"
+                   value="{{ task.due_date.strftime('%Y-%m-%d') if task.due_date else '' }}"/>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="form-group">
+            <label class="form-label">Status</label>
+            <select name="status" class="form-select" disabled>
+              {% for s in ['To-Do','In Progress','Done'] %}
+                <option {% if s == task.status %}selected{% endif %}>{{ s }}</option>
+              {% endfor %}
+            </select>
+            <small class="text-muted">Status is updated by the assigned member.</small>
+          </div>
+        </div>
+      </div>
+      <div class="form-actions mt-3">
+        <a href="{{ url_for('main.task_detail', task_id=task.id) }}" class="btn btn-outline-secondary">Cancel</a>
+        <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

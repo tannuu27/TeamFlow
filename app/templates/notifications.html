@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+{% block title %}Notifications – TeamFlow{% endblock %}
+{% block page_title %}Notifications{% endblock %}
+
+{% block content %}
+<div class="page-actions mb-4 d-flex justify-content-between align-items-center">
+  <span class="text-muted">{{ notifications|length }} notification(s)</span>
+  <button class="btn btn-outline-secondary btn-sm" id="markAllReadBtn">
+    <i class="bi bi-check2-all me-1"></i>Mark All Read
+  </button>
+</div>
+{% if notifications %}
+<div class="section-card notif-full-list">
+  {% for n in notifications %}
+  <div class="notif-row {% if not n.is_read %}notif-unread{% endif %}">
+    <div class="notif-icon-wrap notif-type-{{ n.type }}">
+      {% if n.type == 'task_assigned' %}<i class="bi bi-check2-square"></i>
+      {% elif n.type == 'deadline' %}<i class="bi bi-calendar-x"></i>
+      {% elif n.type == 'message' %}<i class="bi bi-chat-dots-fill"></i>
+      {% else %}<i class="bi bi-info-circle-fill"></i>{% endif %}
+    </div>
+    <div class="notif-body">
+      <div class="notif-text">{{ n.message }}</div>
+      <div class="notif-time text-muted small">{{ n.created_at.strftime('%d %b %Y, %H:%M') }}</div>
+    </div>
+    {% if not n.is_read %}<span class="notif-dot"></span>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty-page-state">
+  <i class="bi bi-bell-slash"></i>
+  <h3>All Caught Up!</h3>
+  <p>No notifications.</p>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('markAllReadBtn')?.addEventListener('click', () => {
+  fetch('/notifications/mark_read', { method: 'POST' })
+    .then(() => {
+      document.querySelectorAll('.notif-unread').forEach(el => el.classList.remove('notif-unread'));
+      document.querySelectorAll('.notif-dot').forEach(el => el.remove());
+      document.getElementById('notifBadge').style.display = 'none';
+    });
+});
+</script>
+{% endblock %}

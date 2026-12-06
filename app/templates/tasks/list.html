@@ -1,0 +1,86 @@
+{% extends 'base.html' %}
+{% block title %}Tasks – TeamFlow{% endblock %}
+{% block page_title %}{{ 'All Tasks' if is_leader else 'My Tasks' }}{% endblock %}
+{% block content %}
+<div class="page-actions mb-4 d-flex justify-content-between align-items-center flex-wrap gap-2">
+  <div class="d-flex gap-2 flex-wrap">
+    <button class="btn btn-outline-secondary btn-sm filter-btn active" data-filter="all">All</button>
+    <button class="btn btn-outline-secondary btn-sm filter-btn" data-filter="To-Do">To-Do</button>
+    <button class="btn btn-outline-secondary btn-sm filter-btn" data-filter="In Progress">In Progress</button>
+    <button class="btn btn-outline-secondary btn-sm filter-btn" data-filter="Done">Done</button>
+  </div>
+  {% if is_leader %}
+  <a href="{{ url_for('main.create_task') }}" class="btn btn-primary btn-sm">
+    <i class="bi bi-plus-lg me-1"></i>New Task
+  </a>
+  {% endif %}
+</div>
+{% if tasks %}
+<div class="task-list" id="taskListContainer">
+  {% for t in tasks %}
+  <div class="task-item task-filterable" data-status="{{ t.status }}">
+    <div class="task-left">
+      <span class="priority-badge priority-{{ t.priority|lower }}">{{ t.priority }}</span>
+      <div class="task-info">
+        {% if is_leader or t.assignee_id == current_user.id %}
+          <a href="{{ url_for('main.task_detail', task_id=t.id) }}" class="task-title">{{ t.title }}</a>
+        {% else %}<span class="task-title">{{ t.title }}</span>{% endif %}
+        <div class="task-meta">
+          <span><i class="bi bi-folder2"></i> {{ t.project.name }}</span>
+          {% if is_leader %}<span><i class="bi bi-person"></i> {{ t.assignee.name }}</span>{% endif %}
+          {% if t.due_date %}
+            <span class="{% if t.is_overdue %}text-danger{% elif t.days_remaining is not none and t.days_remaining <= 2 %}text-warning{% else %}text-muted{% endif %}">
+              <i class="bi bi-calendar-event"></i>
+              {% if t.is_overdue %}⚠ Overdue{% elif t.days_remaining == 0 %}Due Today!{% else %}{{ t.days_remaining }}d left{% endif %}
+            </span>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="task-right">
+      <span class="status-badge status-{{ t.status|lower|replace(' ','-') }}">{{ t.status }}</span>
+      <div class="progress-wrap">
+        <div class="progress tf-progress" style="width:90px">
+          <div class="progress-bar" style="width:{{ t.progress }}%"></div>
+        </div>
+        <span class="progress-label">{{ t.progress }}%</span>
+      </div>
+      {% if is_leader %}
+      <div class="d-flex gap-1">
+        <a href="{{ url_for('main.edit_task', task_id=t.id) }}" class="btn-action" title="Edit"><i class="bi bi-pencil"></i></a>
+        <form method="POST" action="{{ url_for('main.delete_task', task_id=t.id) }}" style="display:inline"
+              onsubmit="return confirm('Delete this task?')">
+          <button class="btn-action text-danger" title="Delete"><i class="bi bi-trash3"></i></button>
+        </form>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty-page-state">
+  <i class="bi bi-inbox"></i>
+  <h3>No Tasks Found</h3>
+  {% if is_leader %}
+    <a href="{{ url_for('main.create_task') }}" class="btn btn-primary mt-2">Create First Task</a>
+  {% else %}
+    <p>No tasks have been assigned to you yet.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll('.filter-btn').forEach(btn => {
+  btn.addEventListener('click', function () {
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    this.classList.add('active');
+    const filter = this.dataset.filter;
+    document.querySelectorAll('.task-filterable').forEach(item => {
+      item.style.display = (filter === 'all' || item.dataset.status === filter) ? '' : 'none';
+    });
+  });
+});
+</script>
+{% endblock %}

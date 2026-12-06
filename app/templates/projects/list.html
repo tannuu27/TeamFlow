@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+{% block title %}Projects – TeamFlow{% endblock %}
+{% block page_title %}Projects{% endblock %}
+{% block content %}
+<div class="page-actions mb-4">
+  {% if current_user.is_leader %}
+  <a href="{{ url_for('main.create_project') }}" class="btn btn-primary">
+    <i class="bi bi-plus-lg me-2"></i>New Project
+  </a>
+  {% endif %}
+</div>
+{% if projects %}
+<div class="projects-grid">
+  {% for p in projects %}
+  <div class="project-card">
+    <div class="project-card-header">
+      <div class="project-icon"><i class="bi bi-folder2-open"></i></div>
+      <div class="project-card-actions">
+        {% if current_user.is_leader %}
+        <a href="{{ url_for('main.edit_project', project_id=p.id) }}" class="btn-action" title="Edit">
+          <i class="bi bi-pencil-square"></i>
+        </a>
+        <form method="POST" action="{{ url_for('main.delete_project', project_id=p.id) }}"
+              onsubmit="return confirm('Delete project?')">
+          <button class="btn-action text-danger" title="Delete"><i class="bi bi-trash3"></i></button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    <h3 class="project-card-title">
+      <a href="{{ url_for('main.project_detail', project_id=p.id) }}">{{ p.name }}</a>
+    </h3>
+    <p class="project-card-desc">{{ p.description or 'No description.' }}</p>
+    <div class="project-stats">
+      <span><i class="bi bi-check2-square me-1"></i>{{ p.done_tasks }}/{{ p.total_tasks }} tasks</span>
+      {% if p.deadline %}<span><i class="bi bi-calendar me-1"></i>{{ p.deadline.strftime('%d %b %Y') }}</span>{% endif %}
+    </div>
+    <div class="progress-wrap mt-3">
+      <div class="d-flex justify-content-between mb-1">
+        <small class="text-muted">Progress</small>
+        <small class="fw-semibold">{{ p.progress }}%</small>
+      </div>
+      <div class="progress tf-progress">
+        <div class="progress-bar" role="progressbar" style="width:{{ p.progress }}%"></div>
+      </div>
+    </div>
+    <div class="avatar-stack mt-3">
+      {% for m in p.members[:5] %}
+        <div class="avatar-xs" style="background:{{ m.avatar_color }}" title="{{ m.name }}">{{ m.initials }}</div>
+      {% endfor %}
+      {% if p.members|length > 5 %}<div class="avatar-xs avatar-more">+{{ p.members|length - 5 }}</div>{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty-page-state">
+  <i class="bi bi-folder-plus"></i>
+  <h3>No Projects Yet</h3>
+  {% if current_user.is_leader %}
+    <a href="{{ url_for('main.create_project') }}" class="btn btn-primary mt-2">Create Project</a>
+  {% else %}
+    <p>You have not been added to any project yet.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

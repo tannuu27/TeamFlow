@@ -1,0 +1,104 @@
+{% extends 'base.html' %}
+{% block title %}{{ project.name }} – TeamFlow{% endblock %}
+{% block page_title %}{{ project.name }}{% endblock %}
+{% block content %}
+<div class="project-detail-header mb-4">
+  <div>
+    <p class="text-muted mb-1">{{ project.description or 'No description.' }}</p>
+    <div class="d-flex gap-3 flex-wrap">
+      <span class="badge-info-item"><i class="bi bi-person-fill me-1"></i>Led by {{ project.leader.name }}</span>
+      {% if project.deadline %}
+        <span class="badge-info-item"><i class="bi bi-calendar me-1"></i>Due {{ project.deadline.strftime('%d %b %Y') }}</span>
+      {% endif %}
+      <span class="badge-info-item"><i class="bi bi-people me-1"></i>{{ project.members|length }} member(s)</span>
+    </div>
+  </div>
+  {% if current_user.is_leader %}
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('main.edit_project', project_id=project.id) }}" class="btn btn-outline-primary btn-sm">
+      <i class="bi bi-pencil me-1"></i>Edit
+    </a>
+    <a href="{{ url_for('main.create_task') }}" class="btn btn-primary btn-sm">
+      <i class="bi bi-plus-lg me-1"></i>Add Task
+    </a>
+  </div>
+  {% endif %}
+</div>
+<div class="section-card mb-4">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <span class="fw-semibold">Overall Progress</span>
+    <span class="fw-bold text-primary">{{ project.progress }}%</span>
+  </div>
+  <div class="progress tf-progress" style="height:12px">
+    <div class="progress-bar" role="progressbar" style="width:{{ project.progress }}%"></div>
+  </div>
+  <div class="d-flex gap-4 mt-3">
+    <span class="text-muted small">{{ project.done_tasks }} done</span>
+    <span class="text-muted small">{{ project.total_tasks - project.done_tasks }} remaining</span>
+    <span class="text-muted small">{{ project.total_tasks }} total</span>
+  </div>
+</div>
+<div class="section-card">
+  <div class="card-header-tf">
+    <span><i class="bi bi-check2-square me-2"></i>Tasks</span>
+    {% if current_user.is_leader %}
+    <a href="{{ url_for('main.create_task') }}" class="btn btn-sm btn-primary">
+      <i class="bi bi-plus-lg me-1"></i>Add Task
+    </a>
+    {% endif %}
+  </div>
+  {% if tasks %}
+  <div class="table-responsive">
+    <table class="table tf-table">
+      <thead>
+        <tr><th>Task</th><th>Assignee</th><th>Priority</th><th>Status</th><th>Progress</th><th>Due Date</th>
+        {% if current_user.is_leader %}<th>Actions</th>{% endif %}</tr>
+      </thead>
+      <tbody>
+        {% for t in tasks %}
+        <tr>
+          <td>
+            {% if current_user.is_leader or t.assignee_id == current_user.id %}
+              <a href="{{ url_for('main.task_detail', task_id=t.id) }}" class="project-link">{{ t.title }}</a>
+            {% else %}{{ t.title }}{% endif %}
+          </td>
+          <td>
+            <div class="d-flex align-items-center gap-2">
+              <div class="avatar-xs" style="background:{{ t.assignee.avatar_color }}">{{ t.assignee.initials }}</div>
+              {{ t.assignee.name }}
+            </div>
+          </td>
+          <td><span class="priority-badge priority-{{ t.priority|lower }}">{{ t.priority }}</span></td>
+          <td><span class="status-badge status-{{ t.status|lower|replace(' ','-') }}">{{ t.status }}</span></td>
+          <td style="min-width:120px">
+            <div class="progress-wrap">
+              <div class="progress tf-progress"><div class="progress-bar" style="width:{{ t.progress }}%"></div></div>
+              <span class="progress-label">{{ t.progress }}%</span>
+            </div>
+          </td>
+          <td>
+            {% if t.due_date %}
+              <span class="{% if t.is_overdue %}text-danger{% elif t.days_remaining is not none and t.days_remaining <= 3 %}text-warning{% else %}text-muted{% endif %}">
+                {{ t.due_date.strftime('%d %b %Y') }}{% if t.is_overdue %}<i class="bi bi-exclamation-circle ms-1"></i>{% endif %}
+              </span>
+            {% else %}—{% endif %}
+          </td>
+          {% if current_user.is_leader %}
+          <td>
+            <a href="{{ url_for('main.edit_task', task_id=t.id) }}" class="btn-action" title="Edit"><i class="bi bi-pencil"></i></a>
+            <form method="POST" action="{{ url_for('main.delete_task', task_id=t.id) }}" style="display:inline"
+                  onsubmit="return confirm('Delete this task?')">
+              <button class="btn-action text-danger" title="Delete"><i class="bi bi-trash3"></i></button>
+            </form>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state"><i class="bi bi-inbox"></i><p>No tasks yet.</p></div>
+  {% endif %}
+</div>
+{% endblock %}

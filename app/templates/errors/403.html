@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block title %}403 Forbidden – TeamFlow{% endblock %}
+{% block page_title %}Access Denied{% endblock %}
+{% block content %}
+<div class="error-page">
+  <div class="error-code">403</div>
+  <h2>Access Denied</h2>
+  <p>You do not have permission to view this page.</p>
+  <a href="{{ url_for('main.dashboard') }}" class="btn btn-primary mt-3">
+    <i class="bi bi-arrow-left me-2"></i>Back to Dashboard
+  </a>
+</div>
+{% endblock %}

@@ -1,0 +1,73 @@
+{% extends 'base.html' %}
+{% block title %}Login – TeamFlow{% endblock %}
+
+{% block auth_content %}
+<div class="auth-wrapper">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="brand-icon-lg"><i class="bi bi-layers-fill"></i></div>
+      <h1 class="auth-title">TeamFlow</h1>
+      <p class="auth-subtitle">Role-Based Task &amp; Team Collaboration</p>
+    </div>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for cat, msg in messages %}
+          <div class="alert alert-{{ cat }} alert-dismissible fade show" role="alert">
+            {{ msg }}<button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+    <form method="POST" action="{{ url_for('main.login') }}" class="auth-form" novalidate>
+      <div class="form-group">
+        <label class="form-label" for="email">Email Address</label>
+        <div class="input-icon-wrap">
+          <i class="bi bi-envelope-fill input-icon"></i>
+          <input type="email" id="email" name="email" class="form-control"
+                 placeholder="you@teamflow.com" required autofocus/>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="password">Password</label>
+        <div class="input-icon-wrap">
+          <i class="bi bi-lock-fill input-icon"></i>
+          <input type="password" id="password" name="password" class="form-control"
+                 placeholder="Enter your password" required/>
+          <button type="button" class="btn-eye" id="togglePwd">
+            <i class="bi bi-eye-fill" id="eyeIcon"></i>
+          </button>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-auth">
+        <i class="bi bi-box-arrow-in-right me-2"></i>Sign In
+      </button>
+    </form>
+    <div class="demo-credentials">
+      <div class="demo-title">Demo Credentials</div>
+      <div class="demo-row">
+        <span class="role-badge leader">Team Leader</span>
+        <code>admin@teamflow.com</code>
+        <code>Admin@123</code>
+      </div>
+      <div class="demo-row">
+        <span class="role-badge member">Member</span>
+        <code>rahul@teamflow.com</code>
+        <code>User@123</code>
+      </div>
+      <div class="demo-row">
+        <span class="role-badge member">Member</span>
+        <code>priya@teamflow.com</code>
+        <code>User@123</code>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+  document.getElementById('togglePwd').addEventListener('click', function () {
+    const pwd  = document.getElementById('password');
+    const icon = document.getElementById('eyeIcon');
+    if (pwd.type === 'password') { pwd.type = 'text'; icon.className = 'bi bi-eye-slash-fill'; }
+    else { pwd.type = 'password'; icon.className = 'bi bi-eye-fill'; }
+  });
+</script>
+{% endblock %}
