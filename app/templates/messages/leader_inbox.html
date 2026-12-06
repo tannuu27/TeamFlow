@@ -1,32 +1,65 @@
 {% extends 'base.html' %}
 {% block title %}Messages – TeamFlow{% endblock %}
 {% block page_title %}Messages{% endblock %}
+
 {% block content %}
 <div class="messages-layout">
+
+  <!-- Left: Conversation list -->
   <div class="msg-sidebar">
-    <div class="msg-sidebar-header">Private Conversations</div>
-    {% for m in members %}
-    <a href="{{ url_for('main.message_thread', other_id=m.id) }}" class="msg-contact">
-      <div class="avatar-sm" style="background:{{ m.avatar_color }}">{{ m.initials }}</div>
-      <div class="msg-contact-info">
-        <div class="msg-contact-name">{{ m.name }}</div>
-        <div class="msg-contact-email text-muted small">{{ m.email }}</div>
+    <div class="msg-sidebar-header">Conversations</div>
+    {% for c in conversations %}
+    {% set unread = unread_map.get(c.id, 0) %}
+    <a href="{{ url_for('main.message_thread', other_id=c.id) }}" class="msg-contact">
+      <div class="avatar-sm" style="background:{{ c.avatar_color }}">{{ c.initials }}</div>
+      <div class="msg-contact-info" style="flex:1;min-width:0">
+        <div class="msg-contact-name">{{ c.name }}</div>
+        <div class="text-muted small">{{ c.email }}</div>
       </div>
+      {% if unread > 0 %}
+      <span class="notif-badge" style="position:static;display:flex;min-width:18px">{{ unread }}</span>
+      {% endif %}
     </a>
     {% endfor %}
+
+    <!-- New conversation -->
+    <div class="msg-sidebar-header mt-3">Start New Chat</div>
+    {% for u in team_users %}
+    {% if u.id not in conversations|map(attribute='id')|list %}
+    <a href="{{ url_for('main.message_thread', other_id=u.id) }}" class="msg-contact">
+      <div class="avatar-sm" style="background:{{ u.avatar_color }}">{{ u.initials }}</div>
+      <div class="msg-contact-info">
+        <div class="msg-contact-name">{{ u.name }}</div>
+        <div class="text-muted small">{{ u.email }}</div>
+      </div>
+    </a>
+    {% endif %}
+    {% endfor %}
+
+    {% if not conversations and not team_users %}
+    <div class="notif-empty">No team members yet.</div>
+    {% endif %}
   </div>
+
+  <!-- Right: empty state + broadcast -->
   <div class="msg-main">
     <div class="msg-empty-state">
       <i class="bi bi-chat-square-dots"></i>
       <h4>Select a member to message</h4>
-      <p class="text-muted">Or send a broadcast announcement to everyone.</p>
+      <p class="text-muted">Or send a broadcast announcement to everyone below.</p>
     </div>
-    <div class="broadcast-section mt-4">
+
+    <div class="broadcast-section">
       <div class="card-header-tf"><span><i class="bi bi-megaphone me-2"></i>Broadcast to All Members</span></div>
-      <div class="broadcast-form">
-        <textarea id="broadcastMsg" class="form-control" rows="3" placeholder="Type an announcement for all team members..."></textarea>
-        <button class="btn btn-primary mt-2" id="sendBroadcastBtn"><i class="bi bi-send me-1"></i>Send Broadcast</button>
+      <div class="broadcast-form mt-2">
+        <textarea id="broadcastMsg" class="form-control" rows="3"
+                  placeholder="Type an announcement for all team members..."></textarea>
+        <button class="btn btn-primary mt-2" id="sendBroadcastBtn">
+          <i class="bi bi-send me-1"></i>Send Broadcast
+        </button>
       </div>
+
+      {% if broadcasts %}
       <div class="mt-4">
         <div class="fw-semibold mb-2 text-muted small">Recent Broadcasts</div>
         {% for b in broadcasts %}
@@ -36,20 +69,29 @@
         </div>
         {% endfor %}
       </div>
+      {% endif %}
     </div>
   </div>
+
 </div>
 {% endblock %}
+
 {% block scripts %}
 <script>
 document.getElementById('sendBroadcastBtn').addEventListener('click', () => {
   const content = document.getElementById('broadcastMsg').value.trim();
   if (!content) return;
-  fetch('/messages/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content, channel: 'broadcast' }) })
-  .then(r => r.json()).then(data => {
-    if (data.status === 'sent') { document.getElementById('broadcastMsg').value = ''; alert('Broadcast sent!'); location.reload(); }
-    else { alert(data.error || 'Failed to send broadcast.'); }
+  fetch('/messages/send', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content, channel: 'broadcast' })
+  })
+  .then(r => r.json())
+  .then(data => {
+    if (data.status === 'sent') {
+      document.getElementById('broadcastMsg').value = '';
+      location.reload();
+    } else { alert(data.error || 'Failed.'); }
   });
 });
 </script>
