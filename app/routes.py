@@ -1,5 +1,4 @@
 import csv
-import csv
 import io
 import logging
 from datetime import datetime
@@ -56,18 +55,82 @@ def notify(user_id, message, ntype='info', link=None):
     db.session.add(n)
 
 
-def _send_email(to, subject, body):
-    """Send an email; silently log and continue on failure."""
+def _send_email(to, subject, body, html=None):
+    """Send an email; silently log and continue on failure. Never blocks the request."""
     try:
+        import threading
+
         from flask_mail import Message as MailMessage
         from flask import current_app
         if not current_app.config.get('MAIL_USERNAME'):
             logger.info('[Mail disabled] To:%s | %s', to, subject)
             return
-        msg = MailMessage(subject, recipients=[to], body=body)
-        mail.send(msg)
+
+        app = current_app._get_current_object()
+
+        def _do_send():
+            with app.app_context():
+                try:
+                    msg = MailMessage(subject, recipients=[to], body=body, html=html or body)
+                    mail.send(msg)
+                except Exception as exc:
+                    logger.warning('Email send failed: %s', exc)
+
+        threading.Thread(target=_do_send, daemon=True).start()
     except Exception as exc:
         logger.warning('Email send failed: %s', exc)
+
+
+REGISTER_URL = 'https://teamflow-gu3b.onrender.com/register'
+
+
+def _invite_email_html(project_name, leader_name, task, due_str, register_url=REGISTER_URL):
+    """Styled HTML invitation email with a call-to-action button."""
+    task_html = ''
+    if task:
+        task_html = f'''
+        <tr>
+          <td style="padding:14px 18px;background:#f8faff;border-radius:10px">
+            <p style="margin:0 0 6px;font-size:15px;color:#111827"><strong>📋 Your Task:</strong></p>
+            <p style="margin:0 0 4px;font-size:16px;color:#4f46e5;font-weight:700">{task}</p>
+            <p style="margin:0;font-size:13px;color:#6b7280">📅 Due: {due_str}</p>
+          </td>
+        </tr>'''
+    return f'''<!DOCTYPE html>
+<html><body style="margin:0;padding:0;background:#f1f5f9;font-family:'Segoe UI',Arial,sans-serif">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:linear-gradient(135deg,#eef2ff,#fdf2f8);padding:34px 12px">
+    <tr><td align="center">
+      <table role="presentation" width="520" cellpadding="0" cellspacing="0"
+             style="background:#ffffff;border-radius:18px;box-shadow:0 10px 40px rgba(79,70,229,.16);overflow:hidden">
+        <tr>
+          <td style="background:linear-gradient(120deg,#4f46e5,#818cf8 55%,#db2777);padding:30px 28px;text-align:center">
+            <div style="font-size:30px">🚀</div>
+            <h1 style="color:#ffffff;margin:8px 0 4px;font-size:22px">You've been invited to TeamFlow</h1>
+            <p style="color:#e0e7ff;margin:0;font-size:14px">Project: <strong>{project_name}</strong></p>
+          </td>
+        </tr>
+        <tr><td style="padding:26px 28px 10px;color:#1f2937;font-size:15px;line-height:1.7">
+          <p style="margin:0 0 14px">Hi there 👋</p>
+          <p style="margin:0 0 18px"><strong>{leader_name}</strong> (Team Leader) has added you to the project
+          <strong style="color:#4f46e5">"{project_name}"</strong> on TeamFlow.</p>
+        </td></tr>
+        <tr><td style="padding:0 28px 6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">{task_html}</table></td></tr>
+        <tr><td align="center" style="padding:26px 28px 30px">
+          <a href="{register_url}"
+             style="display:inline-block;background:linear-gradient(120deg,#4f46e5,#818cf8);color:#ffffff;text-decoration:none;
+                    font-weight:700;font-size:15px;padding:14px 38px;border-radius:999px;
+                    box-shadow:0 6px 18px rgba(79,70,229,.35)">Create My Account →</a>
+          <p style="margin:16px 0 0;font-size:12.5px;color:#9ca3af">
+            Sign up with <strong>this email address</strong> to claim your account and see your tasks instantly.
+          </p>
+        </td></tr>
+        <tr><td style="background:#f8fafc;padding:14px 28px;text-align:center;font-size:12px;color:#94a3b8;border-top:1px solid #e2e8f0">
+          TeamFlow · Role-Based Team Collaboration
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>'''
 
 
 def _member_matrix(leader_id):
@@ -112,16 +175,23 @@ def login():
         email    = request.form.get('email', '').strip().lower()
         password = request.form.get('password', '')
         user = User.query.filter_by(email=email).first()
-        if user and check_password_hash(user.password, password):
+
+        if not user:
+            flash('Invalid email or password.', 'danger')
+            return render_template('auth/login.html')
+
+        # Invited member who has not set a password yet — never a 500, always a clear path
+        if user.is_pending or not user.password_set:
+            flash('Your account was created via a team invitation. Please sign up with this email '
+                  'to set your password and activate your projects and tasks.', 'info')
+            return redirect(url_for('main.register'))
+
+        if check_password_hash(user.password, password):
             login_user(user, remember=True)
-            # Set default view to their primary role
             session['view_mode'] = user.role
             flash(f'Welcome back, {user.name}!', 'success')
-            # If this user was an invited/pending member, activate them
-            if user.is_pending:
-                user.is_pending = False
-                db.session.commit()
             return redirect(url_for('main.dashboard'))
+
         flash('Invalid email or password.', 'danger')
     return render_template('auth/login.html')
 
@@ -140,6 +210,9 @@ def register():
         if not name or not email or not password or not confirm:
             flash('All fields are required.', 'danger')
             return render_template('auth/register.html')
+        if '@' not in email or '.' not in email.split('@')[-1]:
+            flash('Please enter a valid email address.', 'danger')
+            return render_template('auth/register.html')
         if role not in ('leader', 'member'):
             flash('Invalid role selected.', 'danger')
             return render_template('auth/register.html')
@@ -156,22 +229,27 @@ def register():
             return render_template('auth/register.html')
 
         if existing and existing.is_pending:
-            # Activate the invited account
+            # Activate the invited account — the member claims it by signing up
+            # with the exact Gmail the leader invited.
             existing.name       = name
             existing.password   = generate_password_hash(password)
-            existing.role       = role
+            existing.role       = 'member'
             existing.is_pending = False
+            existing.is_invited = False
+            existing.password_set = True
             existing.avatar_color = _next_color()
             db.session.commit()
             login_user(existing, remember=True)
-            session['view_mode'] = role
-            flash(f'Welcome to TeamFlow, {name}! Your invited account is now active.', 'success')
+            session['view_mode'] = 'member'
+            flash(f'Welcome to TeamFlow, {name}! Your invited account is now active — '
+                  f'your projects and tasks are ready.', 'success')
             return redirect(url_for('main.dashboard'))
 
         color = _next_color()
         user = User(name=name, email=email,
                     password=generate_password_hash(password),
-                    role=role, avatar_color=color)
+                    role=role, avatar_color=color,
+                    is_invited=False, password_set=True)
         db.session.add(user)
         db.session.commit()
         login_user(user, remember=True)
@@ -302,8 +380,9 @@ def projects():
 def create_project():
     if _effective_role() != 'leader':
         abort(403)
-    # All registered non-pending users except self
-    all_users = User.query.filter_by(is_pending=False).filter(User.id != current_user.id).all()
+    # All users except self — invited (pending) members included so the
+    # leader can re-assign or re-invite them by picking them from the search.
+    all_users = User.query.filter(User.id != current_user.id).all()
     # Pre-serialize to plain JSON-safe dicts for the member search UI
     # (User ORM objects cannot be passed through the tojson filter safely)
     all_users_data = [{'id': u.id, 'name': u.name, 'email': u.email,
@@ -335,13 +414,15 @@ def create_project():
         db.session.add(project)
         db.session.flush()
 
-        # Process member rows submitted via the dynamic form
-        member_index = 0
-        while True:
-            email_key = f'member_email_{member_index}'
-            if email_key not in request.form:
-                break
-            member_email      = request.form.get(email_key, '').strip().lower()
+        # Process member rows submitted via the dynamic form. Row indices can
+        # be non-contiguous (rows are removable), so discover them by regex.
+        import re as _re
+        row_ids = sorted(
+            int(m.group(1)) for k in request.form
+            if (m := _re.match(r'^member_email_(\d+)$', k))
+        )
+        for member_index in row_ids:
+            member_email      = request.form.get(f'member_email_{member_index}', '').strip().lower()
             # Tolerate "Name <email>" values from browser autocompletion
             if '<' in member_email and '>' in member_email:
                 member_email = member_email.split('<', 1)[1].split('>', 1)[0].strip().lower()
@@ -351,14 +432,13 @@ def create_project():
             task_priority     = request.form.get(f'task_priority_{member_index}', 'Medium')
             task_due_s        = request.form.get(f'task_due_{member_index}', '').strip()
 
-            member_index += 1
             if not member_email:
                 continue
 
-            # Find or create the user
+            # Find or create the user (pre-linked, passwordless invite)
             member = User.query.filter_by(email=member_email).first()
+            is_new_invite = False
             if not member:
-                # Create pending/invited user
                 member = User(
                     name=member_name or member_email.split('@')[0].title(),
                     email=member_email,
@@ -366,21 +446,24 @@ def create_project():
                     role='member',
                     avatar_color=_next_color(),
                     is_pending=True,
+                    is_invited=True,
+                    password_set=False,
                 )
                 db.session.add(member)
                 db.session.flush()
+                is_new_invite = True
 
             if member not in project.members:
                 project.members.append(member)
 
             # Create the task if title given
+            task_due = None
+            if task_due_s:
+                try:
+                    task_due = datetime.strptime(task_due_s, '%Y-%m-%d')
+                except ValueError:
+                    pass
             if task_title:
-                task_due = None
-                if task_due_s:
-                    try:
-                        task_due = datetime.strptime(task_due_s, '%Y-%m-%d')
-                    except ValueError:
-                        pass
                 task = Task(
                     title=task_title, description=task_desc,
                     project_id=project.id, assignee_id=member.id,
@@ -394,36 +477,25 @@ def create_project():
                     action=f'Task created and assigned to {member.name} | Priority: {task_priority}',
                     new_progress=0, new_status='To-Do',
                 ))
-                if not member.is_pending:
-                    due_str = task_due.strftime('%d %b %Y') if task_due else 'No deadline'
-                    notify(member.id,
-                           f'New task "{task_title}" on project "{name}" | Due: {due_str}',
-                           'task_assigned', url_for('main.task_detail', task_id=task.id))
+                due_str = task_due.strftime('%d %b %Y') if task_due else 'No deadline'
+                # In-app notification for every member (pending ones see it on activation)
+                notify(member.id,
+                       f'New task "{task_title}" on project "{name}" | Due: {due_str}',
+                       'task_assigned', url_for('main.task_detail', task_id=task.id))
 
-            # Send email invitation
-            app_url = 'https://teamflow-gu3b.onrender.com'
-            if member.is_pending:
-                _send_email(
-                    member_email,
-                    f'You\'ve been invited to TeamFlow – Project: {name}',
-                    f'Hi {member.name},\n\n'
+            due_str = task_due.strftime('%d %b %Y') if task_due else (task_due_s or 'Not set')
+            subject = (f'You\'ve been invited to TeamFlow – Project: {name}'
+                       if (member.is_pending or is_new_invite)
+                       else f'You\'ve been added to project: {name} on TeamFlow')
+            body = (f'Hi {member.name},\n\n'
                     f'{current_user.name} has added you to the project "{name}" on TeamFlow.\n\n'
                     f'Your assigned task: {task_title or "(no task yet)"}\n'
-                    f'Due: {task_due_s or "Not set"}\n\n'
-                    f'Sign up at {app_url}/register with this email to start tracking your progress.\n\n'
-                    f'— TeamFlow'
-                )
-            else:
-                _send_email(
-                    member_email,
-                    f'You\'ve been added to project: {name} on TeamFlow',
-                    f'Hi {member.name},\n\n'
-                    f'{current_user.name} added you to the project "{name}".\n\n'
-                    f'Your assigned task: {task_title or "(no task yet)"}\n'
-                    f'Due: {task_due_s or "Not set"}\n\n'
-                    f'Log in at {app_url}/login to view your tasks.\n\n'
-                    f'— TeamFlow'
-                )
+                    f'Due: {due_str}\n\n'
+                    f'Sign up at {REGISTER_URL} with this email to start tracking your progress.\n\n'
+                    f'— TeamFlow')
+            html = _invite_email_html(name, current_user.name, task_title or None, due_str)
+            # Non-blocking: never fails project creation, even without SMTP env vars
+            _send_email(member_email, subject, body, html=html)
 
         db.session.commit()
         flash(f'Project "{name}" created successfully.', 'success')
@@ -454,7 +526,12 @@ def edit_project(project_id):
     project     = Project.query.get_or_404(project_id)
     if project.leader_id != current_user.id:
         abort(403)
-    all_users = User.query.filter_by(is_pending=False).filter(User.id != current_user.id).all()
+    # All users, including invited-but-pending ones, so nobody gets dropped
+    all_users = User.query.filter(User.id != current_user.id).all()
+    all_users_data = [{'id': u.id, 'name': u.name, 'email': u.email,
+                       'avatar_color': u.avatar_color or '#4f46e5',
+                       'initials': u.initials}
+                      for u in all_users]
     if request.method == 'POST':
         project.name        = request.form.get('name', project.name).strip()
         project.description = request.form.get('description', '').strip()
@@ -465,15 +542,53 @@ def edit_project(project_id):
                 project.deadline = datetime.strptime(deadline_s, '%Y-%m-%d')
             except ValueError:
                 flash('Invalid deadline.', 'danger')
+
+        # Keep every existing member that is still checked (checkbox list
+        # contains existing + other users), then append new email rows.
         project.members = []
         for mid in member_ids:
             user = User.query.get(int(mid))
             if user:
                 project.members.append(user)
+
+        # Add-new-member rows (email only — never a password). Indices may be
+        # non-contiguous, so discover them by regex.
+        import re as _re
+        row_ids = sorted(
+            int(m.group(1)) for k in request.form
+            if (m := _re.match(r'^member_email_(\d+)$', k))
+        )
+        for idx in row_ids:
+            member_email = request.form.get(f'member_email_{idx}', '').strip().lower()
+            if '<' in member_email and '>' in member_email:
+                member_email = member_email.split('<', 1)[1].split('>', 1)[0].strip().lower()
+            member_name = request.form.get(f'member_name_{idx}', '').strip()
+            if not member_email:
+                continue
+            member = User.query.filter_by(email=member_email).first()
+            if not member:
+                member = User(
+                    name=member_name or member_email.split('@')[0].title(),
+                    email=member_email,
+                    password=generate_password_hash('pending-invite-' + member_email),
+                    role='member', avatar_color=_next_color(),
+                    is_pending=True, is_invited=True, password_set=False,
+                )
+                db.session.add(member)
+                db.session.flush()
+            if member not in project.members:
+                project.members.append(member)
+                _send_email(member_email,
+                            f'You\'ve been invited to TeamFlow – Project: {project.name}',
+                            f'Hi {member.name},\n\n{current_user.name} added you to the project '
+                            f'"{project.name}".\n\nSign up at {REGISTER_URL} with this email.\n\n— TeamFlow',
+                            html=_invite_email_html(project.name, current_user.name, None, 'Not set'))
+
         db.session.commit()
         flash('Project updated.', 'success')
         return redirect(url_for('main.project_detail', project_id=project.id))
-    return render_template('projects/edit.html', project=project, all_members=all_users)
+    return render_template('projects/edit.html', project=project,
+                           all_members=all_users, all_users_data=all_users_data)
 
 
 @main.route('/projects/<int:project_id>/delete', methods=['POST'])
@@ -515,7 +630,8 @@ def create_task():
     if _effective_role() != 'leader':
         abort(403)
     projects = Project.query.filter_by(leader_id=current_user.id).all()
-    all_users = User.query.filter_by(is_pending=False).filter(User.id != current_user.id).all()
+    # Include invited (pending) members so tasks can be assigned to them too
+    all_users = User.query.filter(User.id != current_user.id).all()
     if request.method == 'POST':
         title       = request.form.get('title', '').strip()
         description = request.form.get('description', '').strip()
@@ -585,7 +701,7 @@ def edit_task(task_id):
         abort(403)
     task      = Task.query.get_or_404(task_id)
     projects  = Project.query.filter_by(leader_id=current_user.id).all()
-    all_users = User.query.filter_by(is_pending=False).filter(User.id != current_user.id).all()
+    all_users = User.query.filter(User.id != current_user.id).all()
     if request.method == 'POST':
         task.title       = request.form.get('title', task.title).strip()
         task.description = request.form.get('description', '').strip()
@@ -733,22 +849,38 @@ def add_member():
     if request.method == 'POST':
         name     = request.form.get('name', '').strip()
         email    = request.form.get('email', '').strip().lower()
-        password = request.form.get('password', '')
-        color    = request.form.get('avatar_color', _next_color())
 
-        if not name or not email or not password:
-            flash('All fields are required.', 'danger')
+        if not name or not email:
+            flash('Name and email are required.', 'danger')
             return render_template('leader/add_member.html')
-        if User.query.filter_by(email=email, is_pending=False).first():
-            flash('A user with that email already exists.', 'danger')
+        if '@' not in email or '.' not in email.split('@')[-1]:
+            flash('Please enter a valid email address.', 'danger')
             return render_template('leader/add_member.html')
 
-        user = User(name=name, email=email,
-                    password=generate_password_hash(password),
-                    role='member', avatar_color=color)
-        db.session.add(user)
+        member = User.query.filter_by(email=email).first()
+        if member:
+            flash(f'{member.name} already has an account with that email.', 'info')
+            return redirect(url_for('main.members'))
+
+        # Passwordless invite: the member sets their own password at /register
+        member = User(
+            name=name, email=email,
+            password=generate_password_hash('pending-invite-' + email),
+            role='member', avatar_color=_next_color(),
+            is_pending=True, is_invited=True, password_set=False,
+        )
+        db.session.add(member)
         db.session.commit()
-        flash(f'Member {name} added.', 'success')
+
+        _send_email(
+            email,
+            'You\'ve been invited to TeamFlow',
+            f'Hi {name},\n\n{current_user.name} invited you to TeamFlow.\n\n'
+            f'Sign up at {REGISTER_URL} with this email to set your password.\n\n— TeamFlow',
+            html=_invite_email_html('TeamFlow', current_user.name, None, 'Not set'),
+        )
+        flash(f'Invitation sent to {email}. They can sign up with that email to activate their account.',
+              'success')
         return redirect(url_for('main.members'))
     return render_template('leader/add_member.html')
 
