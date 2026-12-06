@@ -21,8 +21,9 @@ class User(UserMixin, db.Model):
     name         = db.Column(db.String(100), nullable=False)
     email        = db.Column(db.String(150), unique=True, nullable=False)
     password     = db.Column(db.String(256), nullable=False)
-    role         = db.Column(db.String(20), nullable=False, default='member')
+    role         = db.Column(db.String(20), nullable=False, default='member')  # 'leader' | 'member'
     avatar_color = db.Column(db.String(10), default='#4f46e5')
+    is_pending   = db.Column(db.Boolean, default=False)   # invited but not yet registered
     created_at   = db.Column(db.DateTime, default=datetime.utcnow)
 
     tasks_assigned    = db.relationship('Task', foreign_keys='Task.assignee_id',  back_populates='assignee',  lazy='dynamic')
@@ -53,6 +54,7 @@ class Project(db.Model):
     leader_id   = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     created_at  = db.Column(db.DateTime, default=datetime.utcnow)
     deadline    = db.Column(db.DateTime, nullable=True)
+    team_size   = db.Column(db.Integer, nullable=True)
 
     leader  = db.relationship('User', foreign_keys=[leader_id], back_populates='projects_led')
     members = db.relationship('User', secondary=project_members, lazy='subquery',
@@ -121,7 +123,6 @@ class Task(db.Model):
 
 
 class TaskAudit(db.Model):
-    """Immutable timestamped log of every progress/status change on a task."""
     id          = db.Column(db.Integer, primary_key=True)
     task_id     = db.Column(db.Integer, db.ForeignKey('task.id'), nullable=False)
     actor_id    = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
