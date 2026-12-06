@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}Login – TeamFlow{% endblock %}
+{% block title %}Sign In – TeamFlow{% endblock %}
 
 {% block auth_content %}
 <div class="auth-wrapper">
@@ -26,7 +26,7 @@
         <div class="input-icon-wrap">
           <i class="bi bi-envelope-fill input-icon"></i>
           <input type="email" id="email" name="email" class="form-control"
-                 placeholder="you@teamflow.com" required autofocus/>
+                 placeholder="you@example.com" required autofocus/>
         </div>
       </div>
       <div class="form-group">
@@ -51,25 +51,6 @@
         Create an account
       </a>
     </p>
-
-    <div class="demo-credentials">
-      <div class="demo-title">Demo Credentials</div>
-      <div class="demo-row">
-        <span class="role-badge leader">Team Leader</span>
-        <code>admin@teamflow.com</code>
-        <code>Admin@123</code>
-      </div>
-      <div class="demo-row">
-        <span class="role-badge member">Member</span>
-        <code>rahul@teamflow.com</code>
-        <code>User@123</code>
-      </div>
-      <div class="demo-row">
-        <span class="role-badge member">Member</span>
-        <code>priya@teamflow.com</code>
-        <code>User@123</code>
-      </div>
-    </div>
   </div>
 </div>
 
@@ -77,13 +58,8 @@
   document.getElementById('togglePwd').addEventListener('click', function () {
     const pwd  = document.getElementById('password');
     const icon = document.getElementById('eyeIcon');
-    if (pwd.type === 'password') {
-      pwd.type = 'text';
-      icon.className = 'bi bi-eye-slash-fill';
-    } else {
-      pwd.type = 'password';
-      icon.className = 'bi bi-eye-fill';
-    }
+    if (pwd.type === 'password') { pwd.type = 'text'; icon.className = 'bi bi-eye-slash-fill'; }
+    else { pwd.type = 'password'; icon.className = 'bi bi-eye-fill'; }
   });
 </script>
 {% endblock %}

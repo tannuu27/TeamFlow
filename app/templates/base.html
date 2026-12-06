@@ -19,6 +19,9 @@
 <body>
 
 {% if current_user.is_authenticated %}
+{% set view_mode = session.get('view_mode', current_user.role) %}
+
+<!-- ══ Sidebar ═══════════════════════════════════════════════════════════ -->
 <div class="sidebar" id="sidebar">
   <div class="sidebar-header">
     <div class="sidebar-brand">
@@ -27,6 +30,7 @@
     </div>
     <button class="sidebar-toggle d-lg-none" id="sidebarClose"><i class="bi bi-x-lg"></i></button>
   </div>
+
   <nav class="sidebar-nav">
     <div class="nav-section-label">Main</div>
     <a href="{{ url_for('main.dashboard') }}"
@@ -38,10 +42,10 @@
       <i class="bi bi-folder2-open"></i><span>Projects</span>
     </a>
     <a href="{{ url_for('main.tasks') }}"
-       class="nav-link {% if 'task' in request.endpoint %}active{% endif %}">
+       class="nav-link {% if request.endpoint in ['main.tasks','main.task_detail','main.create_task','main.edit_task'] %}active{% endif %}">
       <i class="bi bi-check2-square"></i><span>Tasks</span>
     </a>
-    {% if current_user.is_leader %}
+    {% if view_mode == 'leader' %}
     <div class="nav-section-label mt-2">Team</div>
     <a href="{{ url_for('main.members') }}"
        class="nav-link {% if 'member' in request.endpoint %}active{% endif %}">
@@ -61,12 +65,13 @@
       <i class="bi bi-bell-fill"></i><span>Notifications</span>
     </a>
   </nav>
+
   <div class="sidebar-footer">
     <div class="user-info">
       <div class="avatar-sm" style="background:{{ current_user.avatar_color }}">{{ current_user.initials }}</div>
       <div class="user-meta">
         <div class="user-name">{{ current_user.name }}</div>
-        <div class="user-role">{{ 'Team Leader' if current_user.is_leader else 'Team Member' }}</div>
+        <div class="user-role">{{ 'Team Leader' if view_mode == 'leader' else 'Team Member' }}</div>
       </div>
     </div>
     <a href="{{ url_for('main.logout') }}" class="btn-logout" title="Logout">
@@ -75,26 +80,50 @@
   </div>
 </div>
 
+<!-- ══ Main Wrapper ══════════════════════════════════════════════════════ -->
 <div class="main-wrapper" id="mainWrapper">
+
+  <!-- Top Bar -->
   <header class="topbar">
     <button class="topbar-toggle d-lg-none" id="sidebarOpen"><i class="bi bi-list"></i></button>
     <div class="topbar-title">{% block page_title %}TeamFlow{% endblock %}</div>
+
     <div class="topbar-actions">
-      {% if current_user.is_leader %}
+
+      <!-- ── Role Switcher pill ─────────────────────────────────────── -->
+      <div class="role-switcher">
+        <a href="{{ url_for('main.switch_view', mode='leader') }}"
+           class="role-pill {% if view_mode == 'leader' %}active{% endif %}"
+           title="Switch to Leader view">
+          <i class="bi bi-shield-fill-check"></i>
+          <span class="d-none d-md-inline">Leader</span>
+        </a>
+        <a href="{{ url_for('main.switch_view', mode='member') }}"
+           class="role-pill {% if view_mode == 'member' %}active{% endif %}"
+           title="Switch to Member view">
+          <i class="bi bi-person-fill"></i>
+          <span class="d-none d-md-inline">Member</span>
+        </a>
+      </div>
+
+      {% if view_mode == 'leader' %}
       <a href="{{ url_for('main.create_project') }}" class="btn btn-sm btn-outline-primary topbar-quick d-none d-md-inline-flex">
         <i class="bi bi-folder-plus me-1"></i>New Project
       </a>
-      <a href="{{ url_for('main.create_task') }}" class="btn btn-sm btn-primary topbar-quick d-none d-md-inline-flex">
-        <i class="bi bi-plus-circle me-1"></i>Assign Task
-      </a>
       {% endif %}
+
+      <!-- Theme toggle -->
       <button class="btn-icon" id="themeToggle" title="Toggle theme">
         <i class="bi bi-moon-stars-fill" id="themeIcon"></i>
       </button>
-      <a href="{{ url_for('main.messages') }}" class="btn-icon topbar-msg-btn" title="Messages" id="msgBtn">
+
+      <!-- Messages badge -->
+      <a href="{{ url_for('main.messages') }}" class="btn-icon" title="Messages" style="text-decoration:none">
         <i class="bi bi-chat-dots-fill"></i>
         <span class="notif-badge" id="msgBadge" style="display:none">0</span>
       </a>
+
+      <!-- Notification Bell -->
       <div class="dropdown notif-dropdown">
         <button class="btn-icon" data-bs-toggle="dropdown" id="notifBtn" aria-expanded="false">
           <i class="bi bi-bell-fill"></i>
@@ -113,11 +142,15 @@
           </div>
         </div>
       </div>
+
+      <!-- Avatar -->
       <div class="avatar-sm topbar-avatar" style="background:{{ current_user.avatar_color }}">
         {{ current_user.initials }}
       </div>
     </div>
   </header>
+
+  <!-- Page Content -->
   <main class="page-content">
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
@@ -130,9 +163,11 @@
         </div>
       {% endif %}
     {% endwith %}
+
     {% block content %}{% endblock %}
   </main>
 </div>
+
 <div class="sidebar-overlay" id="sidebarOverlay"></div>
 
 {% else %}

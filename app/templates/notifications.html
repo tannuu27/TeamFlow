@@ -9,6 +9,7 @@
     <i class="bi bi-check2-all me-1"></i>Mark All Read
   </button>
 </div>
+
 {% if notifications %}
 <div class="section-card notif-full-list">
   {% for n in notifications %}
@@ -23,7 +24,9 @@
       <div class="notif-text">{{ n.message }}</div>
       <div class="notif-time text-muted small">{{ n.created_at.strftime('%d %b %Y, %H:%M') }}</div>
     </div>
-    {% if not n.is_read %}<span class="notif-dot"></span>{% endif %}
+    {% if not n.is_read %}
+      <span class="notif-dot"></span>
+    {% endif %}
   </div>
   {% endfor %}
 </div>
