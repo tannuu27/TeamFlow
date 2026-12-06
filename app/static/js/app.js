@@ -1,4 +1,4 @@
-/* ═══════════════════════════════════════════════════════════════
+/* ═════════════════════════════════════════════════════════════
    TeamFlow – Main JavaScript
    ═══════════════════════════════════════════════════════════════ */
 
@@ -13,18 +13,13 @@ document.addEventListener('DOMContentLoaded', function () {
     html.setAttribute('data-theme', theme);
     localStorage.setItem('tf-theme', theme);
     if (themeIcon) {
-      themeIcon.className = theme === 'dark'
-        ? 'bi bi-sun-fill'
-        : 'bi bi-moon-stars-fill';
+      themeIcon.className = theme === 'dark' ? 'bi bi-sun-fill' : 'bi bi-moon-stars-fill';
     }
   }
 
-  // Apply persisted theme on load (also done inline in <head> to avoid FOUC)
   applyTheme(localStorage.getItem('tf-theme') || 'light');
-
   themeToggle && themeToggle.addEventListener('click', () => {
-    const current = html.getAttribute('data-theme');
-    applyTheme(current === 'dark' ? 'light' : 'dark');
+    applyTheme(html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
   });
 
   // ── Sidebar mobile toggle ─────────────────────────────────────
@@ -33,8 +28,8 @@ document.addEventListener('DOMContentLoaded', function () {
   const openBtn  = document.getElementById('sidebarOpen');
   const closeBtn = document.getElementById('sidebarClose');
 
-  function openSidebar()  { sidebar?.classList.add('open');    overlay?.classList.add('open');    }
-  function closeSidebar() { sidebar?.classList.remove('open'); overlay?.classList.remove('open'); }
+  const openSidebar  = () => { sidebar?.classList.add('open');    overlay?.classList.add('open');    };
+  const closeSidebar = () => { sidebar?.classList.remove('open'); overlay?.classList.remove('open'); };
 
   openBtn  && openBtn.addEventListener('click', openSidebar);
   closeBtn && closeBtn.addEventListener('click', closeSidebar);
@@ -62,7 +57,6 @@ document.addEventListener('DOMContentLoaded', function () {
   fetchUnreadCount();
   setInterval(fetchUnreadCount, 30000);
 
-  // Mark all read when bell is clicked
   const notifBtn = document.getElementById('notifBtn');
   notifBtn && notifBtn.addEventListener('click', function () {
     setTimeout(() => {
@@ -78,13 +72,33 @@ document.addEventListener('DOMContentLoaded', function () {
         if (notifBadge) notifBadge.style.display = 'none';
         const list = document.getElementById('notifList');
         if (list) list.innerHTML = '<div class="notif-empty">No new notifications</div>';
-        // Also clear dots on the full page if present
         document.querySelectorAll('.notif-dot').forEach(el => el.remove());
         document.querySelectorAll('.notif-unread').forEach(el => el.classList.remove('notif-unread'));
       });
   });
 
-  // ── Auto-dismiss flash alerts after 5s ───────────────────────
+  // ── Message Badge ─────────────────────────────────────────────
+  const msgBadge = document.getElementById('msgBadge');
+
+  function fetchUnreadMessages() {
+    fetch('/messages/unread_count')
+      .then(r => r.json())
+      .then(data => {
+        if (!msgBadge) return;
+        if (data.count > 0) {
+          msgBadge.textContent = data.count > 99 ? '99+' : data.count;
+          msgBadge.style.display = 'flex';
+        } else {
+          msgBadge.style.display = 'none';
+        }
+      })
+      .catch(() => {});
+  }
+
+  fetchUnreadMessages();
+  setInterval(fetchUnreadMessages, 20000);
+
+  // ── Auto-dismiss flash alerts ─────────────────────────────────
   setTimeout(() => {
     document.querySelectorAll('.alert.show').forEach(el => {
       try { bootstrap.Alert.getOrCreateInstance(el).close(); } catch(e) {}
