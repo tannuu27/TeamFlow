@@ -1,12 +1,14 @@
 {% extends 'base.html' %}
 {% block title %}Team Members – TeamFlow{% endblock %}
 {% block page_title %}Team Members{% endblock %}
+
 {% block content %}
 <div class="page-actions mb-4">
   <a href="{{ url_for('main.add_member') }}" class="btn btn-primary">
     <i class="bi bi-person-plus me-2"></i>Add Member
   </a>
 </div>
+
 {% if members %}
 <div class="members-grid">
   {% for m in members %}
@@ -14,23 +16,28 @@
     <div class="avatar-lg" style="background:{{ m.avatar_color }}">{{ m.initials }}</div>
     <div class="member-name">{{ m.name }}</div>
     <div class="member-email">{{ m.email }}</div>
+
     {% set tasks = m.tasks_assigned.all() %}
     {% set done  = tasks|selectattr('status','equalto','Done')|list %}
     {% set avg   = (tasks|sum(attribute='progress') // tasks|length) if tasks else 0 %}
+
     <div class="progress-wrap mt-2">
-      <div class="progress tf-progress"><div class="progress-bar" style="width:{{ avg }}%;background:{{ m.avatar_color }}"></div></div>
+      <div class="progress tf-progress">
+        <div class="progress-bar" style="width:{{ avg }}%;background:{{ m.avatar_color }}"></div>
+      </div>
       <span class="progress-label">{{ avg }}%</span>
     </div>
     <div class="d-flex gap-3 justify-content-center mt-2">
       <span class="text-muted small">{{ tasks|length }} tasks</span>
       <span class="text-muted small">{{ done|length }} done</span>
     </div>
+
     <div class="member-actions mt-3">
       <a href="{{ url_for('main.member_detail', user_id=m.id) }}" class="btn btn-xs btn-outline-primary">
         <i class="bi bi-eye me-1"></i>View Details
       </a>
-      <a href="{{ url_for('main.message_thread', other_id=m.id) }}" class="btn btn-xs btn-guidance">
-        <i class="bi bi-send-fill me-1"></i>Send Guidance
+      <a href="{{ url_for('main.message_thread', other_id=m.id) }}" class="btn btn-xs btn-outline-secondary">
+        <i class="bi bi-chat me-1"></i>Message
       </a>
       <form method="POST" action="{{ url_for('main.remove_member', user_id=m.id) }}"
             onsubmit="return confirm('Remove {{ m.name }} from TeamFlow?')" style="display:inline">
