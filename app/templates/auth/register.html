@@ -1,0 +1,122 @@
+{% extends 'base.html' %}
+{% block title %}Sign Up – TeamFlow{% endblock %}
+
+{% block auth_content %}
+<div class="auth-wrapper">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="brand-icon-lg"><i class="bi bi-layers-fill"></i></div>
+      <h1 class="auth-title">Create Account</h1>
+      <p class="auth-subtitle">Join TeamFlow and start collaborating</p>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for cat, msg in messages %}
+          <div class="alert alert-{{ cat }} alert-dismissible fade show" role="alert">
+            {{ msg }}<button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <form method="POST" action="{{ url_for('main.register') }}" class="auth-form" novalidate>
+
+      <!-- Full Name -->
+      <div class="form-group">
+        <label class="form-label" for="name">Full Name</label>
+        <div class="input-icon-wrap">
+          <i class="bi bi-person-fill input-icon"></i>
+          <input type="text" id="name" name="name" class="form-control"
+                 placeholder="Your full name" required autofocus
+                 value="{{ request.form.get('name', '') }}"/>
+        </div>
+      </div>
+
+      <!-- Email -->
+      <div class="form-group">
+        <label class="form-label" for="email">Email Address</label>
+        <div class="input-icon-wrap">
+          <i class="bi bi-envelope-fill input-icon"></i>
+          <input type="email" id="email" name="email" class="form-control"
+                 placeholder="you@example.com" required
+                 value="{{ request.form.get('email', '') }}"/>
+        </div>
+      </div>
+
+      <!-- Role -->
+      <div class="form-group">
+        <label class="form-label" for="role">Role</label>
+        <div class="input-icon-wrap">
+          <i class="bi bi-shield-fill input-icon"></i>
+          <select id="role" name="role" class="form-select" style="padding-left:36px;" required>
+            <option value="member"
+              {% if request.form.get('role', 'member') == 'member' %}selected{% endif %}>
+              Team Member
+            </option>
+            <option value="leader"
+              {% if request.form.get('role') == 'leader' %}selected{% endif %}>
+              Team Leader
+            </option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Password -->
+      <div class="form-group">
+        <label class="form-label" for="password">Password</label>
+        <div class="input-icon-wrap">
+          <i class="bi bi-lock-fill input-icon"></i>
+          <input type="password" id="password" name="password" class="form-control"
+                 placeholder="At least 6 characters" required/>
+          <button type="button" class="btn-eye" id="togglePwd">
+            <i class="bi bi-eye-fill" id="eyeIcon"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Confirm Password -->
+      <div class="form-group">
+        <label class="form-label" for="confirm_password">Confirm Password</label>
+        <div class="input-icon-wrap">
+          <i class="bi bi-lock-fill input-icon"></i>
+          <input type="password" id="confirm_password" name="confirm_password" class="form-control"
+                 placeholder="Re-enter your password" required/>
+          <button type="button" class="btn-eye" id="toggleConfirm">
+            <i class="bi bi-eye-fill" id="eyeIconConfirm"></i>
+          </button>
+        </div>
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-auth">
+        <i class="bi bi-person-plus-fill me-2"></i>Sign Up
+      </button>
+    </form>
+
+    <p class="text-center mt-3" style="font-size:13.5px; color:var(--text-muted);">
+      Already have an account?
+      <a href="{{ url_for('main.login') }}" style="color:var(--primary); font-weight:600;">
+        Sign In
+      </a>
+    </p>
+  </div>
+</div>
+
+<script>
+  function toggleVisibility(inputId, iconId) {
+    const input = document.getElementById(inputId);
+    const icon  = document.getElementById(iconId);
+    if (input.type === 'password') {
+      input.type = 'text';
+      icon.className = 'bi bi-eye-slash-fill';
+    } else {
+      input.type = 'password';
+      icon.className = 'bi bi-eye-fill';
+    }
+  }
+  document.getElementById('togglePwd').addEventListener('click', () =>
+    toggleVisibility('password', 'eyeIcon'));
+  document.getElementById('toggleConfirm').addEventListener('click', () =>
+    toggleVisibility('confirm_password', 'eyeIconConfirm'));
+</script>
+{% endblock %}
