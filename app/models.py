@@ -24,6 +24,8 @@ class User(UserMixin, db.Model):
     role         = db.Column(db.String(20), nullable=False, default='member')  # 'leader' | 'member'
     avatar_color = db.Column(db.String(10), default='#4f46e5')
     is_pending   = db.Column(db.Boolean, default=False)   # invited but not yet registered
+    is_invited   = db.Column(db.Boolean, default=False)   # created via leader invitation
+    password_set = db.Column(db.Boolean, default=True)    # False while password is a placeholder
     created_at   = db.Column(db.DateTime, default=datetime.utcnow)
 
     tasks_assigned    = db.relationship('Task', foreign_keys='Task.assignee_id',  back_populates='assignee',  lazy='dynamic')

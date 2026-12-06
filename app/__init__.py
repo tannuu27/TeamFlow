@@ -41,6 +41,7 @@ def create_app():
 
     with app.app_context():
         db.create_all()
+        _migrate_user_invite_columns()
 
     @app.context_processor
     def inject_now():
@@ -48,3 +49,29 @@ def create_app():
         return {'now': datetime.utcnow()}
 
     return app
+
+
+def _migrate_user_invite_columns():
+    """Add is_invited / password_set columns to an existing user table
+    and backfill flags from is_pending. Safe to run on every boot."""
+    from sqlalchemy import text
+    try:
+        if db.session.bind is None:
+            return
+        if db.session.bind.dialect.name == 'sqlite':
+            cols = [r[1] for r in db.session.execute(text('PRAGMA table_info(user)'))]
+            if not cols:
+                return
+            if 'is_invited' not in cols:
+                db.session.execute(text('ALTER TABLE "user" ADD COLUMN is_invited BOOLEAN NOT NULL DEFAULT 0'))
+            if 'password_set' not in cols:
+                db.session.execute(text('ALTER TABLE "user" ADD COLUMN password_set BOOLEAN NOT NULL DEFAULT 1'))
+        else:
+            # Postgres / others
+            db.session.execute(text('ALTER TABLE "user" ADD COLUMN IF NOT EXISTS is_invited BOOLEAN NOT NULL DEFAULT 0'))
+            db.session.execute(text('ALTER TABLE "user" ADD COLUMN IF NOT EXISTS password_set BOOLEAN NOT NULL DEFAULT 1'))
+        db.session.execute(text('UPDATE "user" SET is_invited = 1, password_set = 0 WHERE is_pending = 1'))
+        db.session.execute(text('UPDATE "user" SET password_set = 1 WHERE is_pending = 0'))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
