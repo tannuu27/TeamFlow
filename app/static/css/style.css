@@ -1,8 +1,8 @@
-/* ═══════════════════════════════════════════════════════════════
+/* ═════════════════════════════════════════════════════════════
    TeamFlow – Premium SaaS UI  (Light + Dark theme)
    ═══════════════════════════════════════════════════════════════ */
 
-/* ── CSS Custom Properties ─────────────────────────────────────────── */
+/* ── CSS Custom Properties ───────────────────────────────────── */
 :root {
   --primary:        #4f46e5;
   --primary-dark:   #3730a3;
@@ -53,7 +53,7 @@
   --card-border:#334155;
   --text:       #f1f5f9;
   --text-muted: #94a3b8;
-  --text-faint: #64748b;
+  --text-faint:  #64748b;
   --border:     #334155;
   --input-bg:   #0f172a;
 
@@ -66,7 +66,7 @@
   --shadow-md: 0 4px 20px rgba(0,0,0,.4);
 }
 
-/* ── Reset & Base ───────────────────────────────────────────────────── */
+/* ── Reset & Base ───────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 html { transition: background .2s, color .2s; }
@@ -187,11 +187,11 @@ a { text-decoration: none; color: inherit; }
 .topbar-quick   { font-weight: 600; border-radius: var(--radius-sm); font-size: 12.5px; }
 .topbar-avatar  { cursor: default; }
 
-/* ── Page Content ───────────────────────────────────────────────────── */
+/* ── Page Content ───────────────────────────────────────── */
 .page-content { flex: 1; padding: 24px; max-width: 1400px; }
 .flash-container { margin-bottom: 20px; }
 
-/* ── Overlay (mobile) ───────────────────────────────────────────────── */
+/* ── Overlay (mobile) ───────────────────────────────────── */
 .sidebar-overlay {
   display: none; position: fixed; inset: 0;
   background: rgba(0,0,0,.5); z-index: 999; backdrop-filter: blur(2px);
@@ -949,6 +949,47 @@ a { text-decoration: none; color: inherit; }
 .two-col-row { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 @media (max-width: 768px) { .two-col-row { grid-template-columns: 1fr; } }
 
-/* ── Theme Toggle ──────────────────────────────────────────────────── */
+/* ── Theme Toggle ──────────────────────────────────────────── */
 #themeToggle { transition: transform .3s; }
 #themeToggle:hover { transform: rotate(20deg); }
+
+/* ══════════════════════════════════════════════════════════════
+   ROLE SWITCHER PILL
+   ══════════════════════════════════════════════════════════════ */
+
+.role-switcher {
+  display: flex;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.role-pill {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 16px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-decoration: none;
+  transition: all .2s ease;
+  white-space: nowrap;
+}
+
+.role-pill:hover {
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.role-pill.active {
+  background: var(--primary);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(79,70,229,.3);
+}
+
+[data-theme="dark"] .role-switcher { background: #0f172a; border-color: #334155; }
+[data-theme="dark"] .role-pill.active { box-shadow: 0 2px 8px rgba(79,70,229,.5); }
