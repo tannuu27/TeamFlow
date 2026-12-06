@@ -63,9 +63,9 @@
 
 {% block scripts %}
 <script>
-const allUsers = {{ all_users | tojson(default=lambda u: {'id': u.id, 'name': u.name, 'email': u.email, 'avatar_color': u.avatar_color, 'initials': u.initials}) }};
+const allUsers = {{ all_users_data | tojson }};
 // Build quick lookup
-const userList = allUsers.map ? allUsers : [];
+const userList = allUsers;
 
 let rowCount = 0;
 
